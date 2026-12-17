@@ -246,6 +246,71 @@ class ProfileEditorTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'notice-error', $this->render(), 'the draft is shown once' );
 	}
 
+	public function test_a_refused_save_as_new_leaves_the_original_alone_and_the_editor_opens_a_new_profile(): void {
+		$this->as_admin();
+		Profiles::save( Profile::starter() );
+		$original = Profiles::get( 'bookkeeping' )->column_keys();
+
+		[ $status ] = $this->post_save(
+			array(
+				'profile_id'  => 'bookkeeping',
+				'name'        => '  ',
+				'pick'        => array( 'total' ),
+				'save_as_new' => '1',
+			)
+		);
+		$this->assertSame( 302, $status );
+
+		$_GET['profile'] = 'bookkeeping';
+		$html            = $this->render();
+		$this->assertStringContainsString( '<h1>New profile</h1>', $html );
+		$this->assertStringContainsString( 'name="profile_id" value=""', $html );
+
+		[ $status ] = $this->post_save(
+			array(
+				'profile_id' => '',
+				'name'       => 'Copy',
+				'pick'       => array( 'total' ),
+			)
+		);
+		$this->assertSame( 302, $status );
+		$this->assertCount( 2, Profiles::all() );
+		$this->assertSame( 'Bookkeeping', Profiles::get( 'bookkeeping' )->name() );
+		$this->assertSame( $original, Profiles::get( 'bookkeeping' )->column_keys() );
+	}
+
+	public function test_a_refused_plain_save_keeps_the_profile_id_and_the_edit_title(): void {
+		$this->as_admin();
+		Profiles::save( Profile::starter() );
+
+		$this->post_save(
+			array(
+				'profile_id' => 'bookkeeping',
+				'name'       => '  ',
+				'pick'       => array( 'total' ),
+			)
+		);
+
+		$_GET['profile'] = 'bookkeeping';
+		$html            = $this->render();
+		$this->assertStringContainsString( '<h1>Edit profile</h1>', $html );
+		$this->assertStringContainsString( 'name="profile_id" value="bookkeeping"', $html );
+	}
+
+	public function test_a_typed_key_that_sanitises_to_nothing_is_dropped_and_the_rest_is_saved(): void {
+		$this->as_admin();
+		$this->post_save(
+			array(
+				'name'     => 'Tags',
+				'pick'     => array( 'total', 'order_number' ),
+				'columns'  => array( array( 'key' => 'total' ), array( 'key' => 'order_number' ) ),
+				'add_meta' => '<b></b>',
+			)
+		);
+
+		$this->assertSame( array( 'total', 'order_number' ), Profiles::get( 'tags' )->column_keys() );
+	}
+
 	public function test_a_wrong_nonce_and_a_subscriber_get_403(): void {
 		$this->as_admin();
 		$form = array(
