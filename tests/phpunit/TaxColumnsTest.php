@@ -93,4 +93,21 @@ class TaxColumnsTest extends WP_UnitTestCase {
 		$id = $this->rate_ids( $this->orders['taxed'] )[0];
 		$this->assertCount( 1, Columns::tax_rate_columns( array( $id, $id, 0, -3 ) ) );
 	}
+
+	public function test_the_tax_by_rate_group_is_a_marker_column_a_profile_keeps() {
+		$column = Columns::get( 'tax_rate:all' );
+		$this->assertInstanceOf( Column::class, $column );
+		$this->assertSame( 'Tax by rate', $column->label() );
+		$this->assertSame( 'taxes', $column->group() );
+		$this->assertNull( $column->read( $this->orders['taxed'] ) );
+		$profile = \Performant\OrderExport\Profile::from_array( array( 'columns' => array( 'order_number', 'tax_rate:all' ) ) );
+		$this->assertSame( array( 'order_number', 'tax_rate:all' ), $profile->column_keys() );
+	}
+
+	public function test_store_rate_ids_lists_every_rate() {
+		$ids = \Performant\OrderExport\Columns\TaxColumns::store_rate_ids();
+		foreach ( $this->rate_ids( $this->orders['taxed'] ) as $id ) {
+			$this->assertContains( $id, $ids );
+		}
+	}
 }
