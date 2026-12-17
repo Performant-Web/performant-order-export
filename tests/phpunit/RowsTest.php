@@ -1,0 +1,232 @@
+<?php
+/**
+ * Rows against the fixture orders.
+ *
+ * @package Performant\OrderExport
+ */
+
+namespace Performant\OrderExport\Tests;
+
+use Performant\OrderExport\Rows;
+use Performant\OrderExport\Tests\Fixtures\Orders;
+use WC_Order;
+use WC_Product_Simple;
+use WP_UnitTestCase;
+
+require_once __DIR__ . '/Fixtures/Orders.php';
+
+/**
+ * Covers Rows (SPEC F3, F5's decimal and date format, F8's perfexport_row).
+ */
+class RowsTest extends WP_UnitTestCase {
+
+	/**
+	 * The fixture orders.
+	 *
+	 * @var array<string, WC_Order>
+	 */
+	private array $orders = array();
+
+	public function set_up() {
+		parent::set_up();
+		if ( ! class_exists( 'WooCommerce' ) ) {
+			$this->markTestSkipped( 'WooCommerce is not active.' );
+		}
+		$this->orders = Orders::create();
+	}
+
+	/**
+	 * An order with two different products: 2 × Notebook and 1 × Pen.
+	 */
+	private function two_item_order(): WC_Order {
+		$notebook = wc_get_product_id_by_sku( 'NB-1' );
+		$pen      = new WC_Product_Simple();
+		$pen->set_name( 'Pen' );
+		$pen->set_sku( 'PEN-1' );
+		$pen->set_regular_price( '2.5' );
+		$pen->save();
+
+		$order = new WC_Order();
+		$order->add_product( wc_get_product( $notebook ), 2 );
+		$order->add_product( $pen, 1 );
+		$order->calculate_totals();
+		$order->save();
+		return wc_get_order( $order->get_id() );
+	}
+
+	public function test_one_row_per_order_joins_the_items() {
+		$order = $this->two_item_order();
+		$rows  = Rows::for_order( $order, array( 'order_number', 'item_name', 'item_quantity' ), array() );
+
+		$this->assertSame( array( array( $order->get_order_number(), 'Notebook | Pen', '2 | 1' ) ), $rows );
+	}
+
+	public function test_one_row_per_item_repeats_the_order_columns() {
+		$order = $this->two_item_order();
+		$total = wc_format_decimal( $order->get_total(), wc_get_price_decimals() );
+		$rows  = Rows::for_order( $order, array( 'order_number', 'item_name', 'total' ), array( 'per' => 'item' ) );
+
+		$this->assertSame(
+			array(
+				array( $order->get_order_number(), 'Notebook', $total ),
+				array( $order->get_order_number(), 'Pen', $total ),
+			),
+			$rows
+		);
+	}
+
+	public function test_order_columns_on_the_first_item_row_only() {
+		$order = $this->two_item_order();
+		$rows  = Rows::for_order(
+			$order,
+			array( 'order_number', 'item_name', 'total' ),
+			array(
+				'per'              => 'item',
+				'order_columns_on' => 'first',
+			)
+		);
+
+		$this->assertCount( 2, $rows );
+		$this->assertSame( $order->get_order_number(), $rows[0][0] );
+		$this->assertSame( array( null, 'Pen', null ), $rows[1] );
+	}
+
+	public function test_an_order_without_product_items_still_gives_one_row() {
+		$order = new WC_Order();
+		$order->set_total( '3' );
+		$order->save();
+
+		$rows = Rows::for_order( $order, array( 'order_number', 'item_name' ), array( 'per' => 'item' ) );
+
+		$this->assertSame( array( array( $order->get_order_number(), null ) ), $rows );
+	}
+
+	public function test_a_partial_refund_as_a_row() {
+		$order = $this->orders['partial_refund'];
+		$keys  = array( 'order_number', 'status', 'currency', 'date_created', 'total' );
+		$rows  = Rows::for_order( $order, $keys, array( 'refunds' => 'rows' ) );
+
+		$this->assertCount( 2, $rows );
+		$refund = $order->get_refunds()[0];
+		$this->assertSame( $order->get_order_number(), $rows[1][0] );
+		$this->assertSame( 'refund', $rows[1][1] );
+		$this->assertSame( 'USD', $rows[1][2] );
+		$this->assertSame( wp_date( 'Y-m-d\TH:i:sP', $refund->get_date_created()->getTimestamp() ), $rows[1][3] );
+		$this->assertSame( '-5.00', $rows[1][4] );
+		$this->assertEqualsWithDelta( -1 * (float) $refund->get_amount(), (float) $rows[1][4], 0.0001 );
+
+		$sum = (float) $rows[0][4] + (float) $rows[1][4];
+		$this->assertEqualsWithDelta( (float) $order->get_total() - (float) $order->get_total_refunded(), $sum, 0.0001 );
+	}
+
+	public function test_refunds_as_columns_add_no_rows() {
+		$order = $this->orders['partial_refund'];
+		$rows  = Rows::for_order( $order, array( 'total', 'refund_amount' ), array() );
+
+		$this->assertSame( array( array( wc_format_decimal( $order->get_total(), 2 ), '5.00' ) ), $rows );
+	}
+
+	public function test_a_refund_row_negates_its_refunded_items() {
+		$order = $this->orders['taxed'];
+		$items = $order->get_items();
+		$item  = reset( $items );
+		wc_create_refund(
+			array(
+				'order_id'   => $order->get_id(),
+				'amount'     => '10',
+				'line_items' => array(
+					$item->get_id() => array(
+						'qty'          => 1,
+						'refund_total' => '10',
+						'refund_tax'   => array(),
+					),
+				),
+			)
+		);
+		$order = wc_get_order( $order->get_id() );
+
+		$rows = Rows::for_order( $order, array( 'status', 'total', 'item_total' ), array( 'refunds' => 'rows' ) );
+
+		$this->assertCount( 2, $rows );
+		$this->assertSame( array( 'refund', '-10.00', '-10.00' ), $rows[1] );
+	}
+
+	public function test_decimal_comma() {
+		$order = new WC_Order();
+		$order->set_total( '12.5' );
+		$order->save();
+
+		$this->assertSame( array( array( '12,50' ) ), Rows::for_order( $order, array( 'total' ), array( 'decimal' => ',' ) ) );
+		$this->assertSame( array( array( '12.50' ) ), Rows::for_order( $order, array( 'total' ), array() ) );
+	}
+
+	public function test_iso_dates_carry_the_site_timezone_offset() {
+		update_option( 'timezone_string', 'Europe/Berlin' );
+		$order = new WC_Order();
+		$order->set_date_created( gmmktime( 10, 0, 0, 1, 15, 2026 ) );
+		$order->save();
+
+		$rows = Rows::for_order( $order, array( 'date_created' ), array( 'date_format' => 'iso' ) );
+
+		$this->assertSame( array( array( '2026-01-15T11:00:00+01:00' ) ), $rows );
+	}
+
+	public function test_site_date_format() {
+		update_option( 'timezone_string', 'Europe/Berlin' );
+		update_option( 'date_format', 'd/m/Y' );
+		update_option( 'time_format', 'H:i' );
+		$order = new WC_Order();
+		$order->set_date_created( gmmktime( 10, 0, 0, 1, 15, 2026 ) );
+		$order->save();
+
+		$rows = Rows::for_order( $order, array( 'date_created', 'date_paid' ), array( 'date_format' => 'site' ) );
+
+		$this->assertSame( array( array( '15/01/2026 11:00', null ) ), $rows );
+	}
+
+	public function test_a_second_currency_order_keeps_its_own_amounts() {
+		$order = $this->orders['second_currency'];
+		$items = array_values( $order->get_items() );
+		$rows  = Rows::for_order( $order, array( 'currency', 'total', 'item_total' ), array() );
+
+		$this->assertSame(
+			array( array( 'EUR', wc_format_decimal( $order->get_total(), 2 ), wc_format_decimal( $items[0]->get_total(), 2 ) ) ),
+			$rows
+		);
+	}
+
+	public function test_unknown_keys_give_empty_cells() {
+		$order = $this->orders['taxed'];
+		$this->assertSame( array( array( null, $order->get_order_number() ) ), Rows::for_order( $order, array( 'no_such_column', 'order_number' ), array() ) );
+	}
+
+	public function test_the_row_filter_changes_a_cell() {
+		$order = $this->orders['taxed'];
+		$seen  = array();
+		$cb    = static function ( $row, $filtered_order, $keys ) use ( &$seen ) {
+			$seen   = array( $filtered_order, $keys );
+			$row[0] = 'changed';
+			return $row;
+		};
+		add_filter( 'perfexport_row', $cb, 10, 3 );
+
+		$rows = Rows::for_order( $order, array( 'order_number' ), array() );
+
+		remove_filter( 'perfexport_row', $cb, 10 );
+		$this->assertSame( array( array( 'changed' ) ), $rows );
+		$this->assertSame( $order, $seen[0] );
+		$this->assertSame( array( 'order_number' ), $seen[1] );
+	}
+
+	public function test_a_string_from_the_row_filter_is_ignored_with_a_notice() {
+		$this->setExpectedIncorrectUsage( 'Performant\OrderExport\Rows::filtered' );
+		$order = $this->orders['taxed'];
+		$cb    = static fn() => 'not a row';
+		add_filter( 'perfexport_row', $cb );
+
+		$rows = Rows::for_order( $order, array( 'order_number' ), array() );
+
+		remove_filter( 'perfexport_row', $cb );
+		$this->assertSame( array( array( $order->get_order_number() ) ), $rows );
+	}
+}
