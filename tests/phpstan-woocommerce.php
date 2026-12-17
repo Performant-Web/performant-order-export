@@ -143,6 +143,9 @@ function as_enqueue_async_action( string $hook, array $args = array(), string $g
 /** @param array<int|string, mixed> $args */
 function as_unschedule_all_actions( string $hook, array $args = array(), string $group = '' ): void {}
 
+/** @param array<int|string, mixed>|null $args */
+function as_has_scheduled_action( string $hook, ?array $args = null, string $group = '' ): bool {}
+
 /**
  * @param array<int|string, mixed>|null $args
  * @return int|bool

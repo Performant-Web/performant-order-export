@@ -27,6 +27,12 @@ final class ExportJob {
 	private const RUNNING_OPTION = 'perfexport_job_running';
 
 	/**
+	 * Seconds without a save after which a running job with no queued batch counts as lost. A batch
+	 * runs at most 20 seconds, so a live job is never caught.
+	 */
+	private const LOST_AFTER = 10 * MINUTE_IN_SECONDS;
+
+	/**
 	 * Start an export: count, open the file, write the header, store the state and queue batch 1.
 	 *
 	 * @param Profile              $profile          The profile, copied into the job.
@@ -95,11 +101,7 @@ final class ExportJob {
 		try {
 			$more = self::write_batch( $state );
 		} catch ( \Throwable $e ) {
-			$state['status']   = 'failed';
-			$state['error']    = $e->getMessage();
-			$state['finished'] = time();
-			// The partial file stays until Files::prune(), so the owner can see what was written.
-			self::save( $id, $state );
+			self::fail( $id, $state, $e->getMessage() );
 			return;
 		}
 		if ( $more ) {
@@ -135,8 +137,47 @@ final class ExportJob {
 	 * The id of the running job, or null when none runs (the lock that refuses a second start).
 	 */
 	public static function current(): ?string {
-		$id = (string) get_option( self::RUNNING_OPTION, '' );
-		return '' !== $id && 'running' === ( self::state( $id )['status'] ?? '' ) ? $id : null;
+		$id    = (string) get_option( self::RUNNING_OPTION, '' );
+		$state = '' === $id ? null : self::state( $id );
+		if ( null === $state || 'running' !== $state['status'] ) {
+			return null;
+		}
+		if ( self::is_lost( $id, $state ) ) {
+			self::fail( $id, $state, __( 'The export stopped because its background task was lost. Start it again.', 'performant-order-export-for-woocommerce' ) );
+			return null;
+		}
+		return $id;
+	}
+
+	/**
+	 * Whether a running job's batch action is gone, so it would hold the lock for ever. Action
+	 * Scheduler is asked only once the job has gone unsaved for LOST_AFTER, so a normal check adds no query.
+	 *
+	 * @param string               $id    The job id.
+	 * @param array<string, mixed> $state The job state.
+	 */
+	private static function is_lost( string $id, array $state ): bool {
+		$updated = (int) ( $state['updated'] ?? $state['started'] ?? 0 );
+		if ( time() - $updated <= self::LOST_AFTER ) {
+			return false;
+		}
+		// Pending or in-progress: a batch that is running now still counts.
+		return ! as_has_scheduled_action( self::HOOK, array( $id ), self::GROUP );
+	}
+
+	/**
+	 * Mark the job failed with a message. The partial file stays until Files::prune(), so the owner
+	 * can see what was written.
+	 *
+	 * @param string               $id      The job id.
+	 * @param array<string, mixed> $state   The job state.
+	 * @param string               $message Why.
+	 */
+	private static function fail( string $id, array $state, string $message ): void {
+		$state['status']   = 'failed';
+		$state['error']    = $message;
+		$state['finished'] = time();
+		self::save( $id, $state );
 	}
 
 	/**
@@ -424,12 +465,13 @@ final class ExportJob {
 	}
 
 	/**
-	 * Store the state (autoload off).
+	 * Store the state (autoload off), stamped with when, so a job whose batches stopped can be told apart.
 	 *
 	 * @param string               $id    The job id.
 	 * @param array<string, mixed> $state The state.
 	 */
 	private static function save( string $id, array $state ): void {
+		$state['updated'] = time();
 		update_option( self::OPTION_PREFIX . $id, $state, false );
 	}
 }

@@ -192,6 +192,73 @@ class ExportJobTest extends WP_UnitTestCase {
 		$this->assertIsString( $this->start( $this->profile() ), 'A new export can start after a cancel.' );
 	}
 
+	/**
+	 * Make the job's last save look $seconds old.
+	 *
+	 * @param string $id      The job id.
+	 * @param int    $seconds How long ago.
+	 */
+	private function age( string $id, int $seconds ): void {
+		$state            = get_option( 'perfexport_job_' . $id );
+		$state['started'] = time() - $seconds;
+		$state['updated'] = time() - $seconds;
+		update_option( 'perfexport_job_' . $id, $state, false );
+	}
+
+	public function test_a_stale_job_whose_action_is_lost_fails_and_frees_the_lock(): void {
+		$this->make_orders( 1 );
+		$id = $this->start( $this->profile() );
+		as_unschedule_all_actions( ExportJob::HOOK, array( $id ), ExportJob::GROUP );
+		$this->age( $id, 11 * MINUTE_IN_SECONDS );
+
+		$next = ExportJob::start( $this->profile(), array(), 1 );
+		$this->assertIsString( $next, is_wp_error( $next ) ? $next->get_error_code() : '' );
+		$this->jobs[] = $next;
+		$status       = ExportJob::status( $id );
+		$this->assertSame( 'failed', $status['status'] );
+		$this->assertSame( 'The export stopped because its background task was lost. Start it again.', $status['error'] );
+	}
+
+	public function test_a_stale_job_with_a_pending_action_still_holds_the_lock(): void {
+		$this->make_orders( 1 );
+		$id = $this->start( $this->profile() );
+		$this->age( $id, 11 * MINUTE_IN_SECONDS );
+
+		$busy = ExportJob::start( $this->profile(), array(), 1 );
+		$this->assertWPError( $busy );
+		$this->assertSame( 'perfexport_busy', $busy->get_error_code() );
+		$this->assertSame( 'running', ExportJob::status( $id )['status'] );
+	}
+
+	public function test_a_fresh_job_without_an_action_still_holds_the_lock(): void {
+		$this->make_orders( 1 );
+		$id = $this->start( $this->profile() );
+		as_unschedule_all_actions( ExportJob::HOOK, array( $id ), ExportJob::GROUP );
+
+		$busy = ExportJob::start( $this->profile(), array(), 1 );
+		$this->assertWPError( $busy );
+		$this->assertSame( 'perfexport_busy', $busy->get_error_code() );
+		$this->assertSame( 'running', ExportJob::status( $id )['status'] );
+	}
+
+	public function test_current_on_a_fresh_job_reads_only_its_two_options(): void {
+		$this->make_orders( 1 );
+		$id = $this->start( $this->profile() );
+		wp_cache_delete( 'perfexport_job_running', 'options' );
+		wp_cache_delete( 'perfexport_job_' . $id, 'options' );
+		$queries = 0;
+		$count   = static function ( string $sql ) use ( &$queries ): string {
+			++$queries;
+			return $sql;
+		};
+		add_filter( 'query', $count );
+		$current = ExportJob::current();
+		remove_filter( 'query', $count );
+
+		$this->assertSame( $id, $current );
+		$this->assertSame( 2, $queries, 'The lock check reads the two options and asks Action Scheduler nothing.' );
+	}
+
 	public function test_an_exception_in_a_row_callback_fails_the_job_with_its_message(): void {
 		$this->make_orders( 1 );
 		add_filter(
