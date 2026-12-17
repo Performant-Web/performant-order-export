@@ -108,6 +108,13 @@ function wc_get_order_status_name( string $status ): string {}
 function wc_get_price_decimals(): int {}
 
 /**
+ * @param mixed    $number
+ * @param int|bool $dp
+ * @return string
+ */
+function wc_format_decimal( $number, $dp = false, bool $trim_zeros = false ) {}
+
+/**
  * @param mixed $the_product
  * @return WC_Product|null|false
  */
