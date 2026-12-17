@@ -7,7 +7,6 @@
 
 namespace Performant\OrderExport;
 
-use Performant\OrderExport\Columns\TaxColumns;
 use WP_Error;
 
 /**
@@ -58,7 +57,7 @@ final class ExportJob {
 			return $handle;
 		}
 
-		$state = self::columns_state( $profile ) + array(
+		$state = ExportColumns::columns_state( $profile ) + array(
 			'status'   => 'running',
 			'filters'  => $filters,
 			'total'    => $total,
@@ -74,7 +73,7 @@ final class ExportJob {
 		);
 
 		try {
-			( new CsvWriter( $profile->file() ) )->write_header( $handle, self::labels( $state ) );
+			( new CsvWriter( $profile->file() ) )->write_header( $handle, ExportColumns::labels( $state ) );
 		} catch ( \RuntimeException $e ) {
 			return new WP_Error( 'perfexport_write_failed', $e->getMessage() );
 		} finally {
@@ -181,40 +180,6 @@ final class ExportJob {
 	}
 
 	/**
-	 * The header a new export of the profile starts with; the preview shows the same.
-	 *
-	 * @param Profile $profile The profile.
-	 * @return list<string>
-	 */
-	public static function header( Profile $profile ): array {
-		return self::labels( self::columns_state( $profile ) );
-	}
-
-	/**
-	 * The column keys Rows gets for a new export of the profile.
-	 *
-	 * @param Profile $profile The profile.
-	 * @return list<string>
-	 */
-	public static function column_keys( Profile $profile ): array {
-		return self::keys( self::columns_state( $profile ) );
-	}
-
-	/**
-	 * The part of a job's state that decides its columns, at start.
-	 *
-	 * @param Profile $profile The profile.
-	 * @return array{profile: array<string, mixed>, tax_rates: list<int>, extra: list<int>}
-	 */
-	private static function columns_state( Profile $profile ): array {
-		return array(
-			'profile'   => $profile->to_array(),
-			'tax_rates' => in_array( TaxColumns::ALL, $profile->column_keys(), true ) ? TaxColumns::store_rate_ids() : array(),
-			'extra'     => array(),
-		);
-	}
-
-	/**
 	 * The job's progress, or null for an unknown id.
 	 *
 	 * @param string $id The job id.
@@ -294,8 +259,8 @@ final class ExportJob {
 		$order      = wc_get_order( $order_id );
 		$product_id = (int) ( $state['filters']['product_id'] ?? 0 );
 		if ( $order instanceof \WC_Order && ( 0 === $product_id || Query::matches_product( $order, $product_id ) ) ) {
-			self::note_rates( $order, $state );
-			foreach ( Rows::for_order( $order, self::keys( $state ), $state['profile']['layout'] ) as $row ) {
+			ExportColumns::note_rates( $order, $state );
+			foreach ( Rows::for_order( $order, ExportColumns::keys( $state ), $state['profile']['layout'] ) as $row ) {
 				$writer->write_row( $handle, $row );
 				++$state['rows'];
 			}
@@ -322,25 +287,7 @@ final class ExportJob {
 	}
 
 	/**
-	 * Add, as trailing columns, rates on the order that the store no longer lists (deleted since).
-	 *
-	 * @param \WC_Order            $order The order.
-	 * @param array<string, mixed> $state The job state, updated in place.
-	 */
-	private static function note_rates( \WC_Order $order, array &$state ): void {
-		if ( ! in_array( TaxColumns::ALL, array_column( $state['profile']['columns'], 'key' ), true ) ) {
-			return;
-		}
-		foreach ( TaxColumns::order_rate_ids( $order ) as $rate_id ) {
-			if ( $rate_id > 0 && ! in_array( $rate_id, $state['tax_rates'], true ) ) {
-				$state['tax_rates'][] = $rate_id;
-				$state['extra'][]     = $rate_id;
-			}
-		}
-	}
-
-	/**
-	 * Mark the job done; a header that gained trailing rate columns is rewritten.
+	 * Mark the job done; a file that gained trailing rate columns gets its header rewritten and rows padded.
 	 *
 	 * @param string               $id    The job id.
 	 * @param array<string, mixed> $state The job state.
@@ -348,7 +295,7 @@ final class ExportJob {
 	private static function finish( string $id, array $state ): void {
 		try {
 			if ( $state['extra'] ) {
-				self::rewrite_header( $state );
+				ExportColumns::rewrite_header( $state );
 			}
 			$state['status'] = 'done';
 		} catch ( \Throwable $e ) {
@@ -357,88 +304,6 @@ final class ExportJob {
 		}
 		$state['finished'] = time();
 		self::save( $id, $state );
-	}
-
-	/**
-	 * Copy the file with the full header, streaming, so the trailing rate columns have their labels.
-	 *
-	 * @param array<string, mixed> $state The job state.
-	 * @throws \RuntimeException When the file cannot be read or written.
-	 */
-	private static function rewrite_header( array $state ): void {
-		$path = (string) Files::path_for( (string) $state['file_id'] );
-		$temp = $path . '.tmp';
-		// phpcs:disable WordPress.WP.AlternativeFunctions -- Streams our own export file (SPEC §5.1).
-		$in  = fopen( $path, 'rb' );
-		$out = fopen( $temp, 'wb' );
-		if ( false === $in || false === $out ) {
-			throw new \RuntimeException( esc_html__( 'The export file could not be opened.', 'performant-order-export-for-woocommerce' ) );
-		}
-		fgets( $in ); // The exit stub.
-		fgets( $in ); // The old header: labels never hold a line break.
-		fwrite( $out, Files::STUB );
-		( new CsvWriter( $state['profile']['file'] ) )->write_header( $out, self::labels( $state ) );
-		stream_copy_to_stream( $in, $out );
-		fclose( $in );
-		fclose( $out );
-		rename( $temp, $path );
-		// phpcs:enable
-	}
-
-	/**
-	 * The column keys Rows writes: the tax-by-rate marker replaced, in its place, by one key per store
-	 * rate, and rates found later appended.
-	 *
-	 * @param array<string, mixed> $state The job state.
-	 * @return list<string>
-	 */
-	private static function keys( array $state ): array {
-		return array_column( self::columns( $state ), 'key' );
-	}
-
-	/**
-	 * The header labels: the profile's renamed label, else the registry's.
-	 *
-	 * @param array<string, mixed> $state The job state.
-	 * @return list<string>
-	 */
-	private static function labels( array $state ): array {
-		return array_map(
-			static function ( array $column ): string {
-				if ( '' !== $column['label'] ) {
-					return $column['label'];
-				}
-				$known = Columns::get( $column['key'] );
-				return null === $known ? $column['key'] : $known->label();
-			},
-			self::columns( $state )
-		);
-	}
-
-	/**
-	 * The columns as written, each `{ key, label }`.
-	 *
-	 * @param array<string, mixed> $state The job state.
-	 * @return list<array{key: string, label: string}>
-	 */
-	private static function columns( array $state ): array {
-		$known   = array_values( array_diff( $state['tax_rates'], $state['extra'] ) );
-		$rate    = static fn( int $id ): array => array(
-			'key'   => TaxColumns::PREFIX . $id,
-			'label' => '',
-		);
-		$columns = array();
-		foreach ( $state['profile']['columns'] as $column ) {
-			if ( TaxColumns::ALL === $column['key'] ) {
-				$columns = array_merge( $columns, array_map( $rate, $known ) );
-				continue;
-			}
-			$columns[] = array(
-				'key'   => (string) $column['key'],
-				'label' => (string) $column['label'],
-			);
-		}
-		return array_values( array_merge( $columns, array_map( $rate, $state['extra'] ) ) );
 	}
 
 	/**

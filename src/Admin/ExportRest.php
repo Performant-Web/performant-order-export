@@ -8,6 +8,7 @@
 namespace Performant\OrderExport\Admin;
 
 use Performant\OrderExport\Download;
+use Performant\OrderExport\ExportColumns;
 use Performant\OrderExport\ExportJob;
 use Performant\OrderExport\Profile;
 use Performant\OrderExport\Profiles;
@@ -159,7 +160,7 @@ final class ExportRest {
 		}
 		return new WP_REST_Response(
 			array(
-				'columns' => ExportJob::header( $profile ),
+				'columns' => ExportColumns::header( $profile ),
 				'rows'    => $rows,
 			),
 			200
@@ -176,7 +177,7 @@ final class ExportRest {
 	 * @throws \RuntimeException When orders change too fast for the posts store (REST answers 500).
 	 */
 	private static function preview_rows( Profile $profile, array $filters ): array {
-		$keys    = ExportJob::column_keys( $profile );
+		$keys    = ExportColumns::column_keys( $profile );
 		$product = (int) ( $filters['product_id'] ?? 0 );
 		$rows    = array();
 		$after   = 0;
