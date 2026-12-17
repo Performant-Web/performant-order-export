@@ -275,6 +275,7 @@
 	$( 'profile' ).addEventListener( 'change', ( event ) => {
 		const url = new URL( window.location.href );
 		url.searchParams.set( 'profile', event.target.value );
+		url.searchParams.delete( 'perfexport_notice' );
 		window.location.assign( url.toString() );
 	} );
 	$( 'perfexport-preview' ).addEventListener( 'click', preview );
