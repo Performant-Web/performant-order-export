@@ -34,6 +34,9 @@ final class Plugin {
 		// Delete export files older than 24 hours (SPEC Must never 4, Decision 4).
 		add_action( Files::PRUNE_HOOK, array( Files::class, 'prune_expired' ) );
 
+		// The only route to an export's body: an authenticated, nonce-checked request (SPEC Must never 4).
+		add_action( 'admin_post_' . Download::ACTION, array( Download::class, 'handle' ) );
+
 		/**
 		 * Fires once the plugin has booted.
 		 */
