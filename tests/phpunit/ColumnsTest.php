@@ -136,7 +136,8 @@ class ColumnsTest extends WP_UnitTestCase {
 			$this->assertSame( $key, $column->key() );
 			$this->assertArrayHasKey( $column->group(), $groups );
 			$this->assertNotSame( '', $column->label() );
-			$this->assertSame( 'customer_note' === $key, $column->is_personal(), "{$key} personal flag." );
+			$personal = 'customer_note' === $key || ( 'customer' === $column->group() && 'customer_id' !== $key );
+			$this->assertSame( $personal, $column->is_personal(), "{$key} personal flag." );
 		}
 		$this->assertNull( Columns::get( 'no_such_column' ) );
 	}
