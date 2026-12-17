@@ -17,3 +17,4 @@ Performant Order Export for WooCommerce is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Line-item columns: name, SKU, quantity, price, line totals and tax, and any product attribute or product meta key typed by name.

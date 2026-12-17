@@ -25,6 +25,27 @@ class WC_Order_Item extends WC_Data {
 	public function get_name( string $context = 'view' ): string {}
 }
 
+class WC_Order_Item_Product extends WC_Order_Item {
+	/** @return WC_Product|false */
+	public function get_product() {}
+	public function get_product_id( string $context = 'view' ): int {}
+	public function get_variation_id( string $context = 'view' ): int {}
+	public function get_quantity( string $context = 'view' ): int {}
+	/** @return float|string */
+	public function get_subtotal( string $context = 'view' ) {}
+	/** @return float|string */
+	public function get_total( string $context = 'view' ) {}
+	/** @return float|string */
+	public function get_total_tax( string $context = 'view' ) {}
+}
+
+class WC_Product extends WC_Data {
+	public function get_sku( string $context = 'view' ): string {}
+	public function get_parent_id( string $context = 'view' ): int {}
+	/** @param string $attribute */
+	public function get_attribute( $attribute ): string {}
+}
+
 class WC_Order_Item_Tax extends WC_Order_Item {
 	public function get_rate_id( string $context = 'view' ): int {}
 	/** @return float|string */
@@ -85,3 +106,9 @@ class WC_Order extends WC_Abstract_Order {
 function wc_get_order_status_name( string $status ): string {}
 
 function wc_get_price_decimals(): int {}
+
+/**
+ * @param mixed $the_product
+ * @return WC_Product|null|false
+ */
+function wc_get_product( $the_product = false, array $deprecated = array() ) {}

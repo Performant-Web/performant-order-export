@@ -8,6 +8,7 @@
 namespace Performant\OrderExport;
 
 use Performant\OrderExport\Columns\CustomerColumns;
+use Performant\OrderExport\Columns\ItemColumns;
 use Performant\OrderExport\Columns\RefundColumns;
 use Performant\OrderExport\Columns\TaxColumns;
 
@@ -28,7 +29,7 @@ final class Columns {
 	 */
 	public static function all(): array {
 		$columns = array();
-		foreach ( array_merge( self::order_columns(), self::total_columns(), self::shipping_columns(), self::coupon_columns(), RefundColumns::all(), CustomerColumns::all() ) as $column ) {
+		foreach ( array_merge( self::order_columns(), self::total_columns(), self::shipping_columns(), self::coupon_columns(), RefundColumns::all(), ItemColumns::all(), CustomerColumns::all() ) as $column ) {
 			$columns[ $column->key() ] = $column;
 		}
 
@@ -56,12 +57,16 @@ final class Columns {
 	}
 
 	/**
-	 * One column by key. `meta:<meta_key>` builds an order-meta column for any key typed by name, and
-	 * `tax_rate:<rate_id>` the column for one tax rate.
+	 * One column by key. `meta:<meta_key>` builds an order-meta column for any key typed by name,
+	 * `tax_rate:<rate_id>` the column for one tax rate, and `attr:<name>` and `pmeta:<key>` a line
+	 * item's product attribute or product meta.
 	 *
 	 * @param string $key Column key.
 	 */
 	public static function get( string $key ): ?Column {
+		if ( ItemColumns::handles( $key ) ) {
+			return ItemColumns::from_key( $key );
+		}
 		if ( str_starts_with( $key, TaxColumns::PREFIX ) ) {
 			return TaxColumns::from_key( $key );
 		}
@@ -95,6 +100,7 @@ final class Columns {
 			'shipping' => __( 'Shipping', 'performant-order-export-for-woocommerce' ),
 			'coupons'  => __( 'Coupons', 'performant-order-export-for-woocommerce' ),
 			'refunds'  => __( 'Refunds', 'performant-order-export-for-woocommerce' ),
+			'items'    => __( 'Line items', 'performant-order-export-for-woocommerce' ),
 			'customer' => __( 'Customer and addresses', 'performant-order-export-for-woocommerce' ),
 			'meta'     => __( 'Order meta', 'performant-order-export-for-woocommerce' ),
 		);
@@ -178,17 +184,18 @@ final class Columns {
 	}
 
 	/**
-	 * An order meta value: scalars as they are, arrays and objects as JSON, null when missing.
+	 * A meta value of an order or product: scalars as they are, arrays and objects as JSON, null when
+	 * missing. Shared by the group classes.
 	 *
-	 * @param \WC_Order $order    The order.
-	 * @param string    $meta_key The meta key.
+	 * @param \WC_Data $data     The order or product.
+	 * @param string   $meta_key The meta key.
 	 * @return string|int|float|null
 	 */
-	private static function meta_value( \WC_Order $order, string $meta_key ) {
-		if ( ! $order->meta_exists( $meta_key ) ) {
+	public static function meta_value( \WC_Data $data, string $meta_key ) {
+		if ( ! $data->meta_exists( $meta_key ) ) {
 			return null;
 		}
-		$value = $order->get_meta( $meta_key, true );
+		$value = $data->get_meta( $meta_key, true );
 		if ( is_array( $value ) || is_object( $value ) ) {
 			$json = wp_json_encode( $value );
 			return false === $json ? null : $json;
