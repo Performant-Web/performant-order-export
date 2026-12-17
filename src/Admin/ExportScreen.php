@@ -7,6 +7,7 @@
 
 namespace Performant\OrderExport\Admin;
 
+use Performant\OrderExport\Lifecycle;
 use Performant\OrderExport\Profile;
 use Performant\OrderExport\Profiles;
 use Performant\OrderExport\Query;
@@ -148,6 +149,7 @@ final class ExportScreen {
 			<div id="perfexport-result"></div>
 			<?php PastExports::render(); ?>
 			<p><a href="<?php echo esc_url( add_query_arg( 'view', 'support', add_query_arg( 'page', self::SLUG, admin_url( 'admin.php' ) ) ) ); ?>"><?php esc_html_e( 'Copy diagnostics', 'performant-order-export-for-woocommerce' ); ?></a></p>
+			<?php Lifecycle::render_keep_data(); ?>
 		</div>
 		<?php
 	}
@@ -208,6 +210,7 @@ final class ExportScreen {
 			'deleted'        => __( 'Profile deleted.', 'performant-order-export-for-woocommerce' ),
 			'export_deleted' => __( 'Export deleted.', 'performant-order-export-for-woocommerce' ),
 			'export_gone'    => __( 'That export was already deleted.', 'performant-order-export-for-woocommerce' ),
+			'keep_saved'     => __( 'Saved.', 'performant-order-export-for-woocommerce' ),
 		);
 		if ( isset( $messages[ $notice ] ) ) {
 			echo '<div class="notice notice-success"><p>' . esc_html( $messages[ $notice ] ) . '</p></div>';

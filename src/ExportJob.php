@@ -133,6 +133,24 @@ final class ExportJob {
 	}
 
 	/**
+	 * Mark the running job, if any, cancelled with a message (on deactivation: its batches are gone, so
+	 * it would never finish). Its partial file stays until Files::prune().
+	 *
+	 * @param string $message Why it stopped.
+	 */
+	public static function stop_running( string $message ): void {
+		$id    = (string) get_option( self::RUNNING_OPTION, '' );
+		$state = self::state( $id );
+		if ( null === $state || 'running' !== $state['status'] ) {
+			return;
+		}
+		$state['status']   = 'cancelled';
+		$state['error']    = $message;
+		$state['finished'] = time();
+		self::save( $id, $state );
+	}
+
+	/**
 	 * The id of the running job, or null when none runs (the lock that refuses a second start).
 	 */
 	public static function current(): ?string {

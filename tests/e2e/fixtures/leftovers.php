@@ -5,7 +5,7 @@
  *
  * Prints a JSON list of what still carries our prefix, each as `<where>:<name>`: options and network
  * options, user and post meta keys, cron hooks on any site, Action Scheduler groups, tables, and an
- * uploads folder.
+ * uploads folder (with the prefix, or the exports folder `performant-order-export`).
  *
  * @package Performant\OrderExport
  */
@@ -55,7 +55,9 @@ if ( is_multisite() ) {
 	$perfexport_scan( 'sitemeta', $wpdb->prepare( "SELECT DISTINCT meta_key FROM {$wpdb->sitemeta} WHERE meta_key LIKE %s", $perfexport_like ) );
 }
 $perfexport_scan( 'usermeta', $wpdb->prepare( "SELECT DISTINCT meta_key FROM {$wpdb->usermeta} WHERE meta_key LIKE %s", $perfexport_like ) );
-foreach ( (array) glob( wp_upload_dir( null, false )['basedir'] . '/*perfexport*' ) as $perfexport_path ) {
+// Our exports folder is named for the plugin, not the prefix: scan for both.
+$perfexport_uploads = wp_upload_dir( null, false )['basedir'];
+foreach ( array_merge( (array) glob( $perfexport_uploads . '/*perfexport*' ), (array) glob( $perfexport_uploads . '/performant-order-export' ) ) as $perfexport_path ) {
 	$perfexport_found[] = 'uploads:' . basename( (string) $perfexport_path );
 }
 
