@@ -37,6 +37,9 @@ final class Plugin {
 		// The only route to an export's body: an authenticated, nonce-checked request (SPEC Must never 4).
 		add_action( 'admin_post_' . Download::ACTION, array( Download::class, 'handle' ) );
 
+		// One batch of a background export (SPEC §7 ExportJob, §8).
+		add_action( ExportJob::HOOK, array( ExportJob::class, 'run_batch' ) );
+
 		/**
 		 * Fires once the plugin has booted.
 		 */

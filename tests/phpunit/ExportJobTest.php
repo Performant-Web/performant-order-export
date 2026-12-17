@@ -1,0 +1,261 @@
+<?php
+/**
+ * The background export, run by calling the batch action's callback.
+ *
+ * @package Performant\OrderExport
+ */
+
+namespace Performant\OrderExport\Tests;
+
+use Performant\OrderExport\ExportJob;
+use Performant\OrderExport\Files;
+use Performant\OrderExport\Profile;
+use Performant\OrderExport\Tests\Fixtures\Orders;
+use WP_UnitTestCase;
+
+require_once __DIR__ . '/Fixtures/Orders.php';
+
+/**
+ * Covers ExportJob (SPEC §7, F1, §8, Must never 1).
+ */
+class ExportJobTest extends WP_UnitTestCase {
+
+	/**
+	 * Job ids started by a test, cancelled at tear-down so their files go.
+	 *
+	 * @var string[]
+	 */
+	private array $jobs = array();
+
+	public function set_up() {
+		parent::set_up();
+		if ( ! class_exists( 'WooCommerce' ) || ! function_exists( 'as_enqueue_async_action' ) ) {
+			$this->markTestSkipped( 'WooCommerce is not active.' );
+		}
+	}
+
+	public function tear_down() {
+		foreach ( $this->jobs as $id ) {
+			ExportJob::cancel( $id );
+			$status = ExportJob::status( $id );
+			if ( $status && isset( $status['file_id'] ) ) {
+				wp_delete_file( (string) Files::path_for( $status['file_id'] ) );
+			}
+		}
+		delete_option( 'perfexport_job_running' );
+		remove_all_filters( 'perfexport_batch_size' );
+		remove_all_filters( 'perfexport_batch_seconds' );
+		remove_all_filters( 'perfexport_row' );
+		parent::tear_down();
+	}
+
+	/**
+	 * Completed orders with one line each.
+	 *
+	 * @param int $count How many.
+	 * @return int[] Their ids, ascending.
+	 */
+	private function make_orders( int $count ): array {
+		$product = new \WC_Product_Simple();
+		$product->set_name( 'Mug' );
+		$product->set_regular_price( '10' );
+		$product->save();
+		$ids = array();
+		for ( $i = 0; $i < $count; $i++ ) {
+			$order = wc_create_order();
+			$order->add_product( $product, 1 );
+			$order->calculate_totals( false );
+			$order->set_status( 'completed' );
+			$order->save();
+			$ids[] = $order->get_id();
+		}
+		return $ids;
+	}
+
+	/**
+	 * A profile with the given column keys.
+	 *
+	 * @param string[] $keys Column keys.
+	 */
+	private function profile( array $keys = array( 'order_number', 'total' ) ): Profile {
+		return Profile::from_array(
+			array(
+				'name'    => 'Test',
+				'columns' => $keys,
+				'file'    => array(
+					'bom' => false,
+					'eol' => "\n",
+				),
+			)
+		);
+	}
+
+	/**
+	 * Start a job, failing the test on an error.
+	 *
+	 * @param Profile $profile The profile.
+	 */
+	private function start( Profile $profile ): string {
+		$id = ExportJob::start( $profile, array(), 1 );
+		$this->assertIsString( $id, is_wp_error( $id ) ? $id->get_error_message() : '' );
+		$this->jobs[] = $id;
+		return $id;
+	}
+
+	/**
+	 * Run batches until the job stops, at most $max.
+	 *
+	 * @param string $id  The job id.
+	 * @param int    $max The most batches to run.
+	 * @return int How many batches ran.
+	 */
+	private function run_batches( string $id, int $max = 50 ): int {
+		$batches = 0;
+		while ( $batches < $max && 'running' === ExportJob::status( $id )['status'] ) {
+			$this->batch( $id );
+			++$batches;
+		}
+		return $batches;
+	}
+
+	/**
+	 * Run the queued batch as Action Scheduler would: the pending action is taken, then its callback runs.
+	 *
+	 * @param string $id The job id.
+	 */
+	private function batch( string $id ): void {
+		$this->assertNotFalse( as_next_scheduled_action( ExportJob::HOOK, array( $id ), ExportJob::GROUP ), 'A batch is queued while running.' );
+		as_unschedule_all_actions( ExportJob::HOOK, array( $id ), ExportJob::GROUP );
+		ExportJob::run_batch( $id );
+	}
+
+	/**
+	 * The file's lines after the exit stub.
+	 *
+	 * @param string $id The job id.
+	 * @return string[]
+	 */
+	private function lines( string $id ): array {
+		$path = (string) Files::path_for( ExportJob::status( $id )['file_id'] );
+		$body = substr( (string) file_get_contents( $path ), strlen( Files::STUB ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		return explode( "\n", rtrim( $body, "\n" ) );
+	}
+
+	public function test_batches_write_every_order_once_in_id_order(): void {
+		$ids = $this->make_orders( 5 );
+		add_filter( 'perfexport_batch_size', static fn() => 2 );
+		$id = $this->start( $this->profile() );
+
+		$this->assertSame( 3, $this->run_batches( $id ) );
+		$status = ExportJob::status( $id );
+		$this->assertSame( 'done', $status['status'] );
+		$this->assertSame( 5, $status['written'] );
+		$this->assertSame( 100, $status['percent'] );
+		$this->assertFalse( as_next_scheduled_action( ExportJob::HOOK, array( $id ), ExportJob::GROUP ) );
+
+		$lines = $this->lines( $id );
+		$this->assertSame( 'Order number,Total', $lines[0] );
+		$numbers = array_map( static fn( string $line ): int => (int) explode( ',', $line )[0], array_slice( $lines, 1 ) );
+		$this->assertSame( $ids, $numbers );
+	}
+
+	public function test_a_batch_stops_at_the_time_limit_and_resumes_without_duplicates(): void {
+		$ids = $this->make_orders( 3 );
+		add_filter( 'perfexport_batch_seconds', static fn() => 0 );
+		$id = $this->start( $this->profile() );
+
+		$this->batch( $id );
+		$this->assertSame( 1, ExportJob::status( $id )['written'], 'One order per batch at a zero time limit.' );
+
+		$this->run_batches( $id );
+		$this->assertSame( 'done', ExportJob::status( $id )['status'] );
+		$numbers = array_map( static fn( string $line ): int => (int) explode( ',', $line )[0], array_slice( $this->lines( $id ), 1 ) );
+		$this->assertSame( $ids, $numbers );
+	}
+
+	public function test_cancel_unschedules_and_deletes_the_file_and_a_second_start_is_busy(): void {
+		$this->make_orders( 2 );
+		add_filter( 'perfexport_batch_size', static fn() => 1 );
+		$id   = $this->start( $this->profile() );
+		$busy = ExportJob::start( $this->profile(), array(), 1 );
+		$this->assertWPError( $busy );
+		$this->assertSame( 'perfexport_busy', $busy->get_error_code() );
+
+		$this->batch( $id );
+		$path = (string) Files::path_for( get_option( 'perfexport_job_' . $id )['file_id'] );
+		$this->assertFileExists( $path );
+
+		$this->assertTrue( ExportJob::cancel( $id ) );
+		$this->assertSame( 'cancelled', ExportJob::status( $id )['status'] );
+		$this->assertFalse( as_next_scheduled_action( ExportJob::HOOK, array( $id ), ExportJob::GROUP ) );
+		$this->assertFileDoesNotExist( $path );
+		$this->assertIsString( $this->start( $this->profile() ), 'A new export can start after a cancel.' );
+	}
+
+	public function test_an_exception_in_a_row_callback_fails_the_job_with_its_message(): void {
+		$this->make_orders( 1 );
+		add_filter(
+			'perfexport_row',
+			static function () {
+				throw new \RuntimeException( 'Row callback broke' );
+			}
+		);
+		$id = $this->start( $this->profile() );
+		$this->batch( $id );
+
+		$status = ExportJob::status( $id );
+		$this->assertSame( 'failed', $status['status'] );
+		$this->assertSame( 'Row callback broke', $status['error'] );
+		$this->assertFalse( as_next_scheduled_action( ExportJob::HOOK, array( $id ), ExportJob::GROUP ) );
+	}
+
+	public function test_tax_by_rate_expands_in_place_to_one_column_per_store_rate(): void {
+		Orders::create();
+		$profile = $this->profile( array( 'order_number', 'tax_rate:all', 'total' ) );
+		$this->assertSame( array( 'order_number', 'tax_rate:all', 'total' ), $profile->column_keys() );
+
+		$id = $this->start( $profile );
+		$this->run_batches( $id );
+		$header = explode( ',', $this->lines( $id )[0] );
+
+		$rates = \WC_Tax::get_rates_for_tax_class( '' );
+		$this->assertCount( 2 + count( $rates ), $header );
+		$this->assertSame( 'Order number', $header[0] );
+		$this->assertSame( 'Total', end( $header ) );
+		foreach ( $rates as $rate ) {
+			$label = sprintf( '%s (%s)', \WC_Tax::get_rate_label( $rate ), \WC_Tax::get_rate_code( $rate ) );
+			$this->assertContains( $label, array_slice( $header, 1, -1 ) );
+		}
+	}
+
+	public function test_peak_memory_of_a_batch_of_200_is_within_10_percent_of_a_batch_of_20(): void {
+		if ( ! function_exists( 'memory_reset_peak_usage' ) ) {
+			$this->markTestSkipped( 'memory_reset_peak_usage() needs PHP 8.2.' );
+		}
+		$this->make_orders( 220 );
+		$size = 20;
+		add_filter(
+			'perfexport_batch_size',
+			static function () use ( &$size ) {
+				return $size;
+			}
+		);
+		$id = $this->start( $this->profile() );
+
+		$peak   = array();
+		$growth = array();
+		foreach ( array( 20, 200 ) as $size ) {
+			$before = memory_get_usage();
+			memory_reset_peak_usage();
+			$this->batch( $id );
+			$peak[ $size ]   = memory_get_peak_usage();
+			$growth[ $size ] = $peak[ $size ] - $before;
+		}
+		$this->assertSame( 220, ExportJob::status( $id )['written'] );
+		$report = sprintf( 'Peak: 20 orders %d bytes (+%d), 200 orders %d bytes (+%d).', $peak[20], $growth[20], $peak[200], $growth[200] );
+		$this->assertLessThanOrEqual( 1.1 * $peak[20], $peak[200], $report );
+		// Stricter: the 180 extra orders add under 2 KB each, far less than one order object; only the
+		// page of ids grows with the batch. Before the caches were released this was about 17 KB.
+		$this->assertLessThan( 180 * 2048, $growth[200] - $growth[20], $report );
+	}
+}

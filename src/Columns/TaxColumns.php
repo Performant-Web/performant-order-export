@@ -19,6 +19,12 @@ final class TaxColumns {
 	public const PREFIX = 'tax_rate:';
 
 	/**
+	 * The key of the whole tax-by-rate group in a profile. The export job replaces it with one column
+	 * per store rate; Rows never sees it.
+	 */
+	public const ALL = 'tax_rate:all';
+
+	/**
 	 * One column per distinct, positive rate id, in the order given.
 	 *
 	 * @param array<int|string, mixed> $rate_ids Tax rate ids.
@@ -41,8 +47,37 @@ final class TaxColumns {
 	 * @param string $key Column key.
 	 */
 	public static function from_key( string $key ): ?Column {
+		if ( self::ALL === $key ) {
+			return new Column( self::ALL, __( 'Tax by rate', 'performant-order-export-for-woocommerce' ), 'taxes', false, static fn(): ?string => null );
+		}
 		$id = substr( $key, strlen( self::PREFIX ) );
 		return ctype_digit( $id ) && (int) $id > 0 ? self::column( (int) $id ) : null;
+	}
+
+	/**
+	 * Every rate id the store has, across the standard class and each other tax class: one query per
+	 * class, never per order.
+	 *
+	 * @return list<int>
+	 */
+	public static function store_rate_ids(): array {
+		$ids = array();
+		foreach ( array_merge( array( '' ), \WC_Tax::get_tax_class_slugs() ) as $class ) {
+			foreach ( \WC_Tax::get_rates_for_tax_class( $class ) as $rate ) {
+				$ids[] = (int) $rate->tax_rate_id;
+			}
+		}
+		return array_values( array_unique( array_filter( $ids ) ) );
+	}
+
+	/**
+	 * The rate ids on the order's tax lines.
+	 *
+	 * @param \WC_Order $order The order.
+	 * @return list<int>
+	 */
+	public static function order_rate_ids( \WC_Order $order ): array {
+		return array_values( array_map( static fn( $tax ): int => (int) $tax->get_rate_id(), $order->get_taxes() ) );
 	}
 
 	/**

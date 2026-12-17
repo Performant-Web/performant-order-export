@@ -59,6 +59,10 @@ class WC_Tax {
 	public static function get_rate_label( $key_or_rate ): string {}
 	/** @param int|object $key_or_rate */
 	public static function get_rate_code( $key_or_rate ): string {}
+	/** @return string[] */
+	public static function get_tax_class_slugs(): array {}
+	/** @return array<int, object{tax_rate_id: int|string}> */
+	public static function get_rates_for_tax_class( string $tax_class ): array {}
 }
 
 abstract class WC_Abstract_Order extends WC_Data {
@@ -125,6 +129,24 @@ function wc_get_product( $the_product = false, array $deprecated = array() ) {}
  * @return mixed
  */
 function wc_get_orders( array $args ) {}
+
+/**
+ * @param mixed $the_order
+ * @return WC_Order|WC_Order_Refund|false
+ */
+function wc_get_order( $the_order = false ) {}
+
+/** @param array<int|string, mixed> $args */
+function as_enqueue_async_action( string $hook, array $args = array(), string $group = '', bool $unique = false, int $priority = 10 ): int {}
+
+/** @param array<int|string, mixed> $args */
+function as_unschedule_all_actions( string $hook, array $args = array(), string $group = '' ): void {}
+
+/**
+ * @param array<int|string, mixed>|null $args
+ * @return int|bool
+ */
+function as_next_scheduled_action( string $hook, ?array $args = null, string $group = '' ) {}
 
 /** @return string[] */
 function wc_get_is_paid_statuses(): array {}
