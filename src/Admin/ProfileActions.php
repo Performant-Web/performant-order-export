@@ -44,7 +44,7 @@ final class ProfileActions {
 		$saved = self::save( wp_unslash( $_POST ) );
 		if ( is_wp_error( $saved ) ) {
 			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- guard() checked the nonce.
-			set_transient( self::draft_key(), self::from_post( wp_unslash( $_POST ) )->to_array(), self::DRAFT_SECONDS );
+			set_transient( self::draft_key(), self::form_profile( wp_unslash( $_POST ) )->to_array(), self::DRAFT_SECONDS );
 			self::redirect(
 				array(
 					'view'    => 'profile',
@@ -79,11 +79,18 @@ final class ProfileActions {
 	 * @return Profile|WP_Error The profile as saved, or `perfexport_profile_name`.
 	 */
 	public static function save( array $post ) {
+		return Profiles::save( self::form_profile( $post ) );
+	}
+
+	/**
+	 * The posted form as the profile to store or to redraw. "Save as new" drops the id, so the editor
+	 * opens a new profile and the original is never overwritten.
+	 *
+	 * @param array<string, mixed> $post The form, unslashed.
+	 */
+	private static function form_profile( array $post ): Profile {
 		$profile = self::from_post( $post );
-		if ( ! empty( $post['save_as_new'] ) ) {
-			$profile = $profile->with_id( '' );
-		}
-		return Profiles::save( $profile );
+		return empty( $post['save_as_new'] ) ? $profile : $profile->with_id( '' );
 	}
 
 	/**

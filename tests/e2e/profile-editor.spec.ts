@@ -6,7 +6,8 @@ const PLUGIN = `${ SLUG }/${ SLUG }`;
 // A currency no other spec uses, so the preview shows only this spec's order.
 const CURRENCY = 'NOK';
 const EMAIL = 'profile-editor@example.com';
-const NAME = `Editor flow ${ Date.now() }`;
+// A fixed name: afterAll deletes the profiles option, so runs never collide.
+const NAME = 'Editor flow';
 
 function phpEval( php: string ): string {
 	return testsCli( `wp eval '${ php.replace( /'/g, `'"'"'` ) }'` ).trim();
@@ -15,14 +16,16 @@ function phpEval( php: string ): string {
 // SPEC §9: add personal columns → they appear and are marked (F2, F4, Must never 2).
 test.describe( 'Profile editor', () => {
 	let orderId = 0;
+	// The order's own date, so a run that crosses midnight still finds it.
+	let orderDate = '';
 
 	test.beforeAll( async ( { requestUtils } ) => {
 		await requestUtils.rest( { method: 'PUT', path: `/wp/v2/plugins/${ PLUGIN }`, data: { status: 'active' } } );
-		orderId = Number(
-			phpEval(
-				`$o = wc_create_order(); $o->set_currency( "${ CURRENCY }" ); $o->set_billing_email( "${ EMAIL }" ); $o->set_total( "12.50" ); $o->set_status( "completed" ); $o->save(); echo $o->get_id();`
-			)
-		);
+		const [ id, date ] = phpEval(
+			`$o = wc_create_order(); $o->set_currency( "${ CURRENCY }" ); $o->set_billing_email( "${ EMAIL }" ); $o->set_total( "12.50" ); $o->set_status( "completed" ); $o->save(); echo $o->get_id() . " " . $o->get_date_created()->date( "Y-m-d" );`
+		).split( ' ' );
+		orderId = Number( id );
+		orderDate = date;
 	} );
 
 	test.afterAll( () => {
@@ -53,9 +56,8 @@ test.describe( 'Profile editor', () => {
 		await expect( page.getByText( 'Profile saved.' ) ).toBeVisible();
 		await expect( page.locator( '#profile option:checked' ) ).toHaveText( NAME );
 
-		const today = phpEval( 'echo wp_date( "Y-m-d" );' );
-		await page.getByLabel( 'From', { exact: true } ).fill( today );
-		await page.getByLabel( 'To', { exact: true } ).fill( today );
+		await page.getByLabel( 'From', { exact: true } ).fill( orderDate );
+		await page.getByLabel( 'To', { exact: true } ).fill( orderDate );
 		await page.getByLabel( 'Currency', { exact: true } ).selectOption( CURRENCY );
 		await page.getByRole( 'button', { name: 'Preview' } ).click();
 
