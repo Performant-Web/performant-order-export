@@ -9,6 +9,9 @@ namespace Performant\OrderExport\Tests;
 
 use Performant\OrderExport\Admin\BulkExport;
 use Performant\OrderExport\Admin\ExportScreen;
+use Performant\OrderExport\Admin\PastExports;
+use Performant\OrderExport\Files;
+use Performant\OrderExport\History;
 use Performant\OrderExport\Profile;
 use Performant\OrderExport\Profiles;
 use Performant\OrderExport\Query;
@@ -31,6 +34,11 @@ class ExportScreenTest extends WP_UnitTestCase {
 
 	public function tear_down() {
 		delete_option( Profiles::OPTION );
+		foreach ( History::all() as $entry ) {
+			History::delete( $entry['file_id'] );
+		}
+		delete_option( History::OPTION );
+		unset( $_GET['file'] );
 		unset( $_GET['profile'], $_GET['selection'], $_GET['_wpnonce'] );
 		BulkExport::forget( get_current_user_id() );
 		wp_dequeue_script( ExportScreen::SCRIPT );
@@ -192,5 +200,106 @@ class ExportScreenTest extends WP_UnitTestCase {
 		$before = $wpdb->num_queries;
 		$this->render();
 		$this->assertLessThanOrEqual( 6, $wpdb->num_queries - $before );
+	}
+
+	/**
+	 * Record a past export whose file is $age seconds old, or has no file when $age is null.
+	 *
+	 * @param int      $finished When it finished.
+	 * @param string   $name     The profile's name.
+	 * @param int|null $age      The file's age in seconds, or null for none.
+	 * @param int      $user_id  Who ran it.
+	 */
+	private function past( int $finished, string $name, ?int $age, int $user_id ): string {
+		$id = Files::new_id();
+		if ( null !== $age ) {
+			$this->assertNull( Files::ensure_dir() );
+			$path = (string) Files::path_for( $id );
+			file_put_contents( $path, Files::STUB ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+			touch( $path, time() - $age ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_touch
+		}
+		History::record(
+			array(
+				'file_id'      => $id,
+				'profile_name' => $name,
+				'finished'     => $finished,
+				'orders'       => 2,
+				'rows'         => 3,
+				'bytes'        => 2048,
+				'user_id'      => $user_id,
+			)
+		);
+		return $id;
+	}
+
+	public function test_past_exports_list_newest_first_with_expiry_and_who(): void {
+		$this->as_admin();
+		$me      = get_current_user_id();
+		$gone_id = self::factory()->user->create();
+		wp_delete_user( $gone_id );
+		$fresh  = $this->past( time() - 3600, 'Fresh profile', HOUR_IN_SECONDS, $me );
+		$pruned = $this->past( time() - 7200, 'Pruned profile', null, $gone_id );
+		$html   = $this->render();
+
+		$this->assertStringContainsString( '<h2>Past exports</h2>', $html );
+		$this->assertLessThan( strpos( $html, 'Pruned profile' ), strpos( $html, 'Fresh profile' ), 'Newest first.' );
+		$this->assertStringContainsString( 'Expires in 23 hours', $html );
+		$this->assertStringContainsString( '>Expired<', $html );
+		$this->assertStringContainsString( '>2 KB<', $html );
+		$this->assertStringContainsString( '>' . wp_get_current_user()->display_name . '<', $html );
+		$this->assertStringContainsString( '>Deleted user<', $html );
+		$this->assertStringContainsString( 'file=' . $fresh, $html, 'Download and Delete on the live row.' );
+		$this->assertStringNotContainsString( 'file=' . $pruned, $html, 'No Download or Delete on the expired row.' );
+	}
+
+	public function test_no_past_exports_shows_the_empty_message(): void {
+		$this->as_admin();
+
+		$this->assertStringContainsString( 'No exports yet. Finished exports are listed here for 24 hours.', $this->render() );
+	}
+
+	public function test_render_runs_six_queries_or_fewer_with_past_exports(): void {
+		$this->as_admin();
+		$this->past( time() - 60, 'One', HOUR_IN_SECONDS, get_current_user_id() );
+		$this->render();
+
+		global $wpdb;
+		$before = $wpdb->num_queries;
+		wp_cache_delete( History::OPTION, 'options' );
+		$this->render();
+		$this->assertLessThanOrEqual( 6, $wpdb->num_queries - $before );
+	}
+
+	/**
+	 * Run the Delete handler and return the wp_die() status, or 0 when it got past the guard.
+	 *
+	 * @param string $file_id The file id.
+	 * @param string $nonce   The nonce.
+	 */
+	private function delete_status( string $file_id, string $nonce ): int {
+		$_GET['file']     = $file_id;
+		$_GET['_wpnonce'] = $nonce;
+		add_filter( 'wp_redirect', static fn() => false );
+		try {
+			PastExports::handle_delete();
+		} catch ( \WPDieException $e ) {
+			return (int) $e->getCode();
+		} finally {
+			remove_all_filters( 'wp_redirect' );
+		}
+		return 0;
+	}
+
+	public function test_delete_refuses_a_wrong_nonce_and_a_subscriber(): void {
+		$this->as_admin();
+		$file = $this->past( time(), 'Keep', HOUR_IN_SECONDS, get_current_user_id() );
+
+		$this->assertSame( 403, $this->delete_status( $file, 'wrong' ) );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertSame( 403, $this->delete_status( $file, wp_create_nonce( PastExports::NONCE_PREFIX . $file ) ) );
+
+		$this->assertSame( array( $file ), array_column( History::all(), 'file_id' ), 'Nothing was deleted.' );
+		$this->assertFileExists( (string) Files::path_for( $file ) );
 	}
 }

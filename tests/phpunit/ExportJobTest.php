@@ -9,6 +9,7 @@ namespace Performant\OrderExport\Tests;
 
 use Performant\OrderExport\ExportJob;
 use Performant\OrderExport\Files;
+use Performant\OrderExport\History;
 use Performant\OrderExport\Profile;
 use Performant\OrderExport\Tests\Fixtures\Orders;
 use WP_UnitTestCase;
@@ -43,6 +44,7 @@ class ExportJobTest extends WP_UnitTestCase {
 			}
 		}
 		delete_option( 'perfexport_job_running' );
+		delete_option( History::OPTION );
 		remove_all_filters( 'perfexport_batch_size' );
 		remove_all_filters( 'perfexport_batch_seconds' );
 		remove_all_filters( 'perfexport_row' );
@@ -157,6 +159,35 @@ class ExportJobTest extends WP_UnitTestCase {
 		$this->assertSame( 'Order number,Total', $lines[0] );
 		$numbers = array_map( static fn( string $line ): int => (int) explode( ',', $line )[0], array_slice( $lines, 1 ) );
 		$this->assertSame( $ids, $numbers );
+	}
+
+	public function test_a_job_run_to_done_records_one_past_export(): void {
+		$this->make_orders( 3 );
+		add_filter( 'perfexport_batch_size', static fn() => 2 );
+		$id = $this->start( $this->profile() );
+		$this->run_batches( $id );
+
+		$history = History::all();
+		$this->assertCount( 1, $history );
+		$entry = $history[0];
+		$path  = (string) Files::path_for( ExportJob::status( $id )['file_id'] );
+		$this->assertSame( ExportJob::status( $id )['file_id'], $entry['file_id'] );
+		$this->assertSame( 'Test', $entry['profile_name'] );
+		$this->assertSame( 3, $entry['orders'] );
+		$this->assertSame( 3, $entry['rows'] );
+		$this->assertSame( filesize( $path ) - strlen( Files::STUB ), $entry['bytes'] );
+		$this->assertSame( 1, $entry['user_id'] );
+		$this->assertGreaterThan( 0, $entry['finished'] );
+	}
+
+	public function test_a_cancelled_job_records_no_past_export(): void {
+		$this->make_orders( 2 );
+		add_filter( 'perfexport_batch_size', static fn() => 1 );
+		$id = $this->start( $this->profile() );
+		$this->batch( $id );
+		ExportJob::cancel( $id );
+
+		$this->assertSame( array(), History::all() );
 	}
 
 	public function test_a_batch_stops_at_the_time_limit_and_resumes_without_duplicates(): void {
