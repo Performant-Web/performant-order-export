@@ -8,7 +8,7 @@ const PLUGIN = 'performant-order-export-for-woocommerce/performant-order-export-
 
 type Entry = { key: string; label: string };
 
-const OURS: Entry[] = [];
+const OURS: Entry[] = [ { key: 'admin.php?page=wc-admin → admin.php?page=perfexport', label: 'Order Export' } ];
 
 async function menuSnapshot( page: Page ): Promise< Entry[] > {
 	await page.goto( '/wp-admin/index.php' );
