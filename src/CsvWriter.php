@@ -53,9 +53,26 @@ final class CsvWriter {
 	 *                                      true), eol ("\r\n" default, or "\n").
 	 */
 	public function __construct( array $options = array() ) {
-		$this->delimiter = (string) ( $options['delimiter'] ?? ',' );
-		$this->bom       = (bool) ( $options['bom'] ?? true );
-		$this->eol       = (string) ( $options['eol'] ?? "\r\n" );
+		$options         = self::options( $options );
+		$this->delimiter = $options['delimiter'];
+		$this->bom       = $options['bom'];
+		$this->eol       = $options['eol'];
+	}
+
+	/**
+	 * The file options with unknown or missing values set to their defaults.
+	 *
+	 * @param array<string, mixed> $options delimiter, bom, eol as given.
+	 * @return array{delimiter: string, bom: bool, eol: string}
+	 */
+	public static function options( array $options ): array {
+		$delimiter = $options['delimiter'] ?? ',';
+		$eol       = $options['eol'] ?? "\r\n";
+		return array(
+			'delimiter' => in_array( $delimiter, array( ',', ';', "\t" ), true ) ? $delimiter : ',',
+			'bom'       => (bool) ( $options['bom'] ?? true ),
+			'eol'       => in_array( $eol, array( "\r\n", "\n" ), true ) ? $eol : "\r\n",
+		);
 	}
 
 	/**

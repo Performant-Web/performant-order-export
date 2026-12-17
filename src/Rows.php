@@ -69,7 +69,7 @@ final class Rows {
 	 * @param array<string, mixed> $layout The layout as given.
 	 * @return array<string, string>
 	 */
-	private static function layout( array $layout ): array {
+	public static function layout( array $layout ): array {
 		$allowed = array(
 			'per'              => array( 'order', 'item' ),
 			'order_columns_on' => array( 'every', 'first' ),
