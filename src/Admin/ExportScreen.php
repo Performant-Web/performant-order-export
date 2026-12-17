@@ -95,18 +95,31 @@ final class ExportScreen {
 		$profiles = Profiles::all();
 		$profile  = self::selected( $profiles );
 		$filters  = self::filters( $profile );
+		$ticked   = self::ticked();
 		?>
 		<div class="wrap" id="perfexport-screen">
 			<h1><?php esc_html_e( 'Order Export', 'performant-order-export-for-woocommerce' ); ?></h1>
-			<?php self::saved_notice(); ?>
+			<?php
+			self::saved_notice();
+			if ( null === $ticked ) {
+				echo '<div class="notice notice-info"><p>' . esc_html__( 'The ticked orders are no longer remembered. Tick them again in the Orders list.', 'performant-order-export-for-woocommerce' ) . '</p></div>';
+			}
+			?>
 			<form id="perfexport-form" method="get" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>">
 				<input type="hidden" name="page" value="<?php echo esc_attr( self::SLUG ); ?>" />
 				<table class="form-table" role="presentation"><tbody>
 					<?php
 					self::profile_row( $profiles, $profile );
-					self::filter_rows( $filters );
+					if ( ! $ticked ) {
+						self::filter_rows( $filters );
+					}
 					?>
 				</tbody></table>
+				<?php
+				if ( $ticked ) {
+					self::ticked_fields( $ticked );
+				}
+				?>
 				<p class="submit">
 					<button type="button" class="button" id="perfexport-preview"><?php esc_html_e( 'Preview', 'performant-order-export-for-woocommerce' ); ?></button>
 					<button type="button" class="button button-primary" id="perfexport-export"><?php esc_html_e( 'Export', 'performant-order-export-for-woocommerce' ); ?></button>
@@ -120,6 +133,51 @@ final class ExportScreen {
 			<div id="perfexport-result"></div>
 		</div>
 		<?php
+	}
+
+	/**
+	 * The orders ticked in the Orders list (SPEC F1): their ids for `selection=1`, null when they are no
+	 * longer remembered, or an empty array for the normal screen. `selection=0` forgets them.
+	 *
+	 * @return int[]|null
+	 */
+	private static function ticked(): ?array {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only reads; forgetting checks the nonce.
+		$mode    = isset( $_GET['selection'] ) ? sanitize_key( wp_unslash( (string) $_GET['selection'] ) ) : '';
+		$nonce   = isset( $_GET['_wpnonce'] ) ? sanitize_key( wp_unslash( (string) $_GET['_wpnonce'] ) ) : '';
+		$user_id = get_current_user_id();
+		if ( '0' === $mode && wp_verify_nonce( $nonce, 'perfexport_forget_selection' ) ) {
+			BulkExport::forget( $user_id );
+		}
+		if ( '1' !== $mode ) {
+			return array();
+		}
+		$ids = BulkExport::selection( $user_id );
+		return $ids ? $ids : null;
+	}
+
+	/**
+	 * What the ticked-orders mode says and sends: the ids and every status, since the owner chose
+	 * these orders whatever their status.
+	 *
+	 * @param int[] $ids The ticked ids.
+	 */
+	private static function ticked_fields( array $ids ): void {
+		$count = count( $ids );
+		/* translators: %s: how many orders were ticked. */
+		$text = sprintf( _n( 'Exporting the %s order you ticked in the Orders list.', 'Exporting the %s orders you ticked in the Orders list.', $count, 'performant-order-export-for-woocommerce' ), number_format_i18n( $count ) );
+		$args = array(
+			'page'      => self::SLUG,
+			'selection' => '0',
+		);
+		$back = wp_nonce_url( add_query_arg( $args, admin_url( 'admin.php' ) ), 'perfexport_forget_selection' );
+		echo '<p id="perfexport-ticked">' . esc_html( $text ) . ' <a href="' . esc_url( $back ) . '">' . esc_html__( 'Choose orders by filter instead', 'performant-order-export-for-woocommerce' ) . '</a></p>';
+		foreach ( $ids as $id ) {
+			echo '<input type="hidden" name="order_ids[]" value="' . esc_attr( (string) $id ) . '" />';
+		}
+		foreach ( array_keys( wc_get_order_statuses() ) as $status ) {
+			echo '<input type="hidden" name="statuses[]" value="' . esc_attr( $status ) . '" />';
+		}
 	}
 
 	/**

@@ -7,6 +7,7 @@
 
 namespace Performant\OrderExport\Tests;
 
+use Performant\OrderExport\Admin\BulkExport;
 use Performant\OrderExport\Admin\ExportScreen;
 use Performant\OrderExport\Profile;
 use Performant\OrderExport\Profiles;
@@ -30,7 +31,8 @@ class ExportScreenTest extends WP_UnitTestCase {
 
 	public function tear_down() {
 		delete_option( Profiles::OPTION );
-		unset( $_GET['profile'] );
+		unset( $_GET['profile'], $_GET['selection'], $_GET['_wpnonce'] );
+		BulkExport::forget( get_current_user_id() );
 		wp_dequeue_script( ExportScreen::SCRIPT );
 		parent::tear_down();
 	}
@@ -51,6 +53,50 @@ class ExportScreenTest extends WP_UnitTestCase {
 		ob_start();
 		ExportScreen::render();
 		return (string) ob_get_clean();
+	}
+
+	public function test_a_remembered_selection_shows_its_count_and_no_filters(): void {
+		$this->as_admin();
+		BulkExport::remember( get_current_user_id(), array( 7, 4 ) );
+		$_GET['selection'] = '1';
+		$html              = $this->render();
+
+		$this->assertStringContainsString( 'Exporting the 2 orders you ticked in the Orders list.', $html );
+		$this->assertStringNotContainsString( 'type="date"', $html );
+		$this->assertStringNotContainsString( 'Any currency', $html );
+		$this->assertStringContainsString( '<select id="profile"', $html );
+		$this->assertStringContainsString( '<input type="hidden" name="order_ids[]" value="7" />', $html );
+		$this->assertStringContainsString( '<input type="hidden" name="order_ids[]" value="4" />', $html );
+		foreach ( array_keys( wc_get_order_statuses() ) as $status ) {
+			$this->assertStringContainsString( '<input type="hidden" name="statuses[]" value="' . $status . '" />', $html );
+		}
+		$this->assertStringContainsString( 'Choose orders by filter instead', $html );
+		$this->assertSame( array( 7, 4 ), BulkExport::selection( get_current_user_id() ), 'Kept until an export starts.' );
+	}
+
+	public function test_no_remembered_selection_shows_the_notice_and_the_filters(): void {
+		$this->as_admin();
+		$_GET['selection'] = '1';
+		$html              = $this->render();
+
+		$this->assertStringContainsString( 'The ticked orders are no longer remembered. Tick them again in the Orders list.', $html );
+		$this->assertStringContainsString( 'type="date"', $html );
+		$this->assertStringNotContainsString( 'order_ids[]', $html );
+	}
+
+	public function test_choosing_filters_instead_forgets_the_selection_only_with_the_nonce(): void {
+		$this->as_admin();
+		BulkExport::remember( get_current_user_id(), array( 7 ) );
+		$_GET['selection'] = '0';
+		$_GET['_wpnonce']  = 'wrong';
+		$this->render();
+		$this->assertSame( array( 7 ), BulkExport::selection( get_current_user_id() ) );
+
+		$_GET['_wpnonce'] = wp_create_nonce( 'perfexport_forget_selection' );
+		$html             = $this->render();
+		$this->assertSame( array(), BulkExport::selection( get_current_user_id() ) );
+		$this->assertStringContainsString( 'type="date"', $html );
+		$this->assertStringNotContainsString( 'no longer remembered', $html );
 	}
 
 	public function test_render_shows_the_profile_dates_and_default_statuses(): void {

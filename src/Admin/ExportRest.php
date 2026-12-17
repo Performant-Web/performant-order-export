@@ -91,6 +91,10 @@ final class ExportRest {
 		if ( is_wp_error( $id ) ) {
 			return self::start_error( $id );
 		}
+		if ( $request->has_param( 'order_ids' ) ) {
+			// The ticked orders are exported now; the export screen no longer needs them (SPEC F1).
+			BulkExport::forget( get_current_user_id() );
+		}
 		return new WP_REST_Response( array( 'id' => $id ) + (array) ExportJob::status( $id ), 201 );
 	}
 
