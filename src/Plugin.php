@@ -31,6 +31,9 @@ final class Plugin {
 		// The action fires only when WooCommerce is active, at its init, which comes after plugins_loaded.
 		add_action( 'before_woocommerce_init', array( self::class, 'declare_woocommerce_compatibility' ) );
 
+		// Delete export files older than 24 hours (SPEC Must never 4, Decision 4).
+		add_action( Files::PRUNE_HOOK, array( Files::class, 'prune_expired' ) );
+
 		/**
 		 * Fires once the plugin has booted.
 		 */

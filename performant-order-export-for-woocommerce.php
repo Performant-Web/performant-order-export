@@ -38,4 +38,8 @@ if ( ! Performant\OrderExport\Requirements::are_met( PHP_VERSION, get_bloginfo( 
 require_once __DIR__ . '/src/Autoloader.php';
 Performant\OrderExport\Autoloader::register( __DIR__ . '/src' );
 
+// The daily clean-up of expired export files (SPEC Decision 4). Removed on deactivation so nothing is left behind.
+register_activation_hook( __FILE__, array( Performant\OrderExport\Files::class, 'schedule' ) );
+register_deactivation_hook( __FILE__, array( Performant\OrderExport\Files::class, 'unschedule' ) );
+
 add_action( 'plugins_loaded', array( Performant\OrderExport\Plugin::class, 'boot' ) );
