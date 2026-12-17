@@ -19,3 +19,4 @@ Performant Order Export for WooCommerce is in development and not yet released.
 * In development.
 * Line-item columns: name, SKU, quantity, price, line totals and tax, and any product attribute or product meta key typed by name.
 * Layouts: one row per order (line items joined with " | ") or one row per line item, order columns on every item row or the first only, refunds as rows with negative amounts or as columns; decimal comma or point; ISO 8601 or the site's date format. Developers can change a row with the `perfexport_row` filter.
+* Saved profiles, free and unlimited: columns (with your own labels) and their order, layout, filters and file options. A starter profile, "Bookkeeping", holds the money columns and no personal data.
