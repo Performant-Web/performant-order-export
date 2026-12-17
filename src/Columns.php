@@ -7,6 +7,10 @@
 
 namespace Performant\OrderExport;
 
+use Performant\OrderExport\Columns\CustomerColumns;
+use Performant\OrderExport\Columns\RefundColumns;
+use Performant\OrderExport\Columns\TaxColumns;
+
 /**
  * Every column an export can have, in registry order (SPEC §7, F2). Values are read only through
  * WooCommerce's order object (Must never 3), and amounts come from the order's own stored totals,
@@ -17,13 +21,14 @@ final class Columns {
 	private const META_PREFIX = 'meta:';
 
 	/**
-	 * Every column, keyed by its key, after the `perfexport_columns` filter.
+	 * Every column, keyed by its key, after the `perfexport_columns` filter. Tax-by-rate columns depend
+	 * on the orders exported, so they come from tax_rate_columns() or get( 'tax_rate:<id>' ), not here.
 	 *
 	 * @return array<string, Column>
 	 */
 	public static function all(): array {
 		$columns = array();
-		foreach ( array_merge( self::order_columns(), self::total_columns(), self::shipping_columns(), self::coupon_columns() ) as $column ) {
+		foreach ( array_merge( self::order_columns(), self::total_columns(), self::shipping_columns(), self::coupon_columns(), RefundColumns::all(), CustomerColumns::all() ) as $column ) {
 			$columns[ $column->key() ] = $column;
 		}
 
@@ -51,16 +56,30 @@ final class Columns {
 	}
 
 	/**
-	 * One column by key. `meta:<meta_key>` builds an order-meta column for any key typed by name.
+	 * One column by key. `meta:<meta_key>` builds an order-meta column for any key typed by name, and
+	 * `tax_rate:<rate_id>` the column for one tax rate.
 	 *
 	 * @param string $key Column key.
 	 */
 	public static function get( string $key ): ?Column {
+		if ( str_starts_with( $key, TaxColumns::PREFIX ) ) {
+			return TaxColumns::from_key( $key );
+		}
 		if ( str_starts_with( $key, self::META_PREFIX ) ) {
 			$meta_key = substr( $key, strlen( self::META_PREFIX ) );
 			return '' === $meta_key ? null : self::meta_column( $meta_key );
 		}
 		return self::all()[ $key ] ?? null;
+	}
+
+	/**
+	 * One column per tax rate, keyed `tax_rate:<rate_id>`: the order's tax for that rate, 0 when it has none.
+	 *
+	 * @param array<int|string, mixed> $rate_ids Tax rate ids, found by the export job from the orders it writes.
+	 * @return list<Column>
+	 */
+	public static function tax_rate_columns( array $rate_ids ): array {
+		return TaxColumns::for_rates( $rate_ids );
 	}
 
 	/**
@@ -72,8 +91,11 @@ final class Columns {
 		return array(
 			'order'    => __( 'Order', 'performant-order-export-for-woocommerce' ),
 			'totals'   => __( 'Totals', 'performant-order-export-for-woocommerce' ),
+			'taxes'    => __( 'Tax by rate', 'performant-order-export-for-woocommerce' ),
 			'shipping' => __( 'Shipping', 'performant-order-export-for-woocommerce' ),
 			'coupons'  => __( 'Coupons', 'performant-order-export-for-woocommerce' ),
+			'refunds'  => __( 'Refunds', 'performant-order-export-for-woocommerce' ),
+			'customer' => __( 'Customer and addresses', 'performant-order-export-for-woocommerce' ),
 			'meta'     => __( 'Order meta', 'performant-order-export-for-woocommerce' ),
 		);
 	}
@@ -178,20 +200,21 @@ final class Columns {
 	}
 
 	/**
-	 * Strings joined with ", ", or null when there are none.
+	 * Non-empty strings joined with the separator, or null when there are none. Shared by the group classes.
 	 *
-	 * @param array<int|string, mixed> $values Values.
+	 * @param array<int|string, mixed> $values    Values.
+	 * @param string                   $separator Separator.
 	 */
-	private static function joined( array $values ): ?string {
-		return self::text( implode( ', ', array_filter( array_map( 'strval', $values ), static fn( string $value ): bool => '' !== $value ) ) );
+	public static function joined( array $values, string $separator = ', ' ): ?string {
+		return self::text( implode( $separator, array_filter( array_map( 'strval', $values ), static fn( string $value ): bool => '' !== $value ) ) );
 	}
 
 	/**
-	 * A string, or null when it is empty.
+	 * A string, or null when it is empty. Shared by the group classes.
 	 *
 	 * @param mixed $value The value.
 	 */
-	private static function text( $value ): ?string {
+	public static function text( $value ): ?string {
 		$text = is_scalar( $value ) ? (string) $value : '';
 		return '' === $text ? null : $text;
 	}

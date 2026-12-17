@@ -10,7 +10,9 @@
 
 // phpcs:ignoreFile -- Declarations mirroring WooCommerce's own names.
 
-class WC_DateTime extends DateTime {}
+class WC_DateTime extends DateTime {
+	public function date( string $format ): string {}
+}
 
 abstract class WC_Data {
 	public function get_id(): int {}
@@ -23,7 +25,24 @@ class WC_Order_Item extends WC_Data {
 	public function get_name( string $context = 'view' ): string {}
 }
 
+class WC_Order_Item_Tax extends WC_Order_Item {
+	public function get_rate_id( string $context = 'view' ): int {}
+	/** @return float|string */
+	public function get_tax_total( string $context = 'view' ) {}
+	/** @return float|string */
+	public function get_shipping_tax_total( string $context = 'view' ) {}
+}
+
+class WC_Tax {
+	/** @param int|object $key_or_rate */
+	public static function get_rate_label( $key_or_rate ): string {}
+	/** @param int|object $key_or_rate */
+	public static function get_rate_code( $key_or_rate ): string {}
+}
+
 abstract class WC_Abstract_Order extends WC_Data {
+	/** @return array<int, WC_Order_Item_Tax> */
+	public function get_taxes(): array {}
 	/** @return array<int, WC_Order_Item> */
 	public function get_items( string|array $types = 'line_item' ): array {}
 	public function get_status( string $context = 'view' ): string {}
@@ -45,7 +64,14 @@ abstract class WC_Abstract_Order extends WC_Data {
 	public function get_coupon_codes(): array {}
 }
 
+class WC_Order_Refund extends WC_Abstract_Order {
+	public function get_reason( string $context = 'view' ): string {}
+}
+
 class WC_Order extends WC_Abstract_Order {
+	public function get_customer_id( string $context = 'view' ): int {}
+	/** @return array<int, WC_Order_Refund> */
+	public function get_refunds(): array {}
 	public function get_order_number(): string {}
 	public function get_date_paid( string $context = 'view' ): ?WC_DateTime {}
 	public function get_date_completed( string $context = 'view' ): ?WC_DateTime {}
