@@ -43,6 +43,11 @@ final class Plugin {
 		// The export screen's routes: start, progress, cancel and the preview (SPEC F1).
 		add_action( 'rest_api_init', array( Admin\ExportRest::class, 'register' ) );
 
+		// WooCommerce → Order Export (SPEC F1, Decision 7), in the admin only.
+		if ( is_admin() ) {
+			Admin\ExportScreen::register();
+		}
+
 		/**
 		 * Fires once the plugin has booted.
 		 */

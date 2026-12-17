@@ -44,6 +44,7 @@ class WC_Product extends WC_Data {
 	public function get_parent_id( string $context = 'view' ): int {}
 	/** @param string $attribute */
 	public function get_attribute( $attribute ): string {}
+	public function get_formatted_name(): string {}
 }
 
 class WC_Order_Item_Tax extends WC_Order_Item {
@@ -150,3 +151,11 @@ function as_next_scheduled_action( string $hook, ?array $args = null, string $gr
 
 /** @return string[] */
 function wc_get_is_paid_statuses(): array {}
+
+/** @return array<string, string> */
+function wc_get_order_statuses(): array {}
+
+/** @return array<string, string> */
+function get_woocommerce_currencies(): array {}
+
+function get_woocommerce_currency(): string {}
