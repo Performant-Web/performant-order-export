@@ -112,3 +112,12 @@ function wc_get_price_decimals(): int {}
  * @return WC_Product|null|false
  */
 function wc_get_product( $the_product = false, array $deprecated = array() ) {}
+
+/**
+ * @param array<string, mixed> $args
+ * @return mixed
+ */
+function wc_get_orders( array $args ) {}
+
+/** @return string[] */
+function wc_get_is_paid_statuses(): array {}
