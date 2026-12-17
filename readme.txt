@@ -19,6 +19,29 @@ Performant Order Export for WooCommerce is in development and not yet released.
 
 Yes. `wp performant-orders export --profile=Bookkeeping --from=2026-01-01 --to=2026-03-31 --output=/path/to/q1.csv` writes the same file the export screen would, straight to the path, in batches, so memory stays flat on big stores. `--profile` takes a profile's name or id. `--from` and `--to` (YYYY-MM-DD) are optional and use the profile's date type. `--status=completed,processing` replaces the profile's statuses. The file must not exist yet: an export never overwrites one. On a multisite network, `--url` picks the store.
 
+= Where do I get help, and what should I send? =
+
+Open WooCommerce → Order Export, follow "Copy diagnostics" at the foot of the screen, press Copy diagnostics and paste your diagnostics into your support request. The block holds versions, settings and any problems found, each with its fix; no customer, order, user, profile or file names. Nothing is sent from your site: you choose where to paste it. The same facts are in Tools → Site Health → Info, under "Performant Order Export".
+
+= For developers: can I add a column or change a row? =
+
+Yes, with two filters. `perfexport_columns` adds a column to the picker and to exports; return the array with your `Column` added, keyed by its key. Mark it personal (the fourth argument) if it holds personal data:
+
+`add_filter( 'perfexport_columns', function ( $columns ) {
+    $columns['gift_note'] = new \Performant\OrderExport\Column( 'gift_note', 'Gift note', 'order', true, fn( $order ) => $order->get_meta( '_gift_note' ) );
+    return $columns;
+} );`
+
+`perfexport_row` changes a row before it is written: it gets the cells in column order, the order and the column keys, and must return an array:
+
+`add_filter( 'perfexport_row', function ( $row, $order, $keys ) {
+    $i = array_search( 'status', $keys, true );
+    if ( false !== $i ) {
+        $row[ $i ] = strtoupper( (string) $row[ $i ] );
+    }
+    return $row;
+}, 10, 3 );`
+
 == Changelog ==
 
 = 0.1.0 =
@@ -34,3 +57,4 @@ Yes. `wp performant-orders export --profile=Bookkeeping --from=2026-01-01 --to=2
 * The profile editor (New profile, Edit profile on the export screen): pick columns by group, with personal data marked; add order meta, product attribute and product meta keys by name; order and rename the columns in your file; choose the layout, the file options and the saved filters; save, save as a new profile, or delete.
 * "Export with Order Export" in the Orders list's bulk actions: tick orders, choose it, and the export screen exports exactly those orders, whatever their status, with the profile you pick.
 * WP-CLI: `wp performant-orders export --profile=<name> [--from=<date>] [--to=<date>] [--status=<list>] --output=<path>` writes an export straight to a file, in batches, with a progress bar. It never overwrites a file, and a failed export leaves no partial file.
+* Copy diagnostics (a link at the foot of the export screen) and a Performant Order Export section in Site Health → Info: versions, HPOS, profiles' shapes, the exports folder, the last export, the batch queue, the theme and plugins, and any problem found with its cause, fix and guide. Nothing personal, and nothing leaves your site.

@@ -149,6 +149,15 @@ final class ExportJob {
 	}
 
 	/**
+	 * The running or last-started job's state, for Diagnostics, or null when none ever ran.
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	public static function latest(): ?array {
+		return self::state( (string) get_option( self::RUNNING_OPTION, '' ) );
+	}
+
+	/**
 	 * Whether a running job's batch action is gone, so it would hold the lock for ever. Action
 	 * Scheduler is asked only once the job has gone unsaved for LOST_AFTER, so a normal check adds no query.
 	 *

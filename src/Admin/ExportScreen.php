@@ -69,6 +69,10 @@ final class ExportScreen {
 			ProfileEditor::enqueue();
 			return;
 		}
+		if ( 'support' === self::view() ) {
+			SupportView::enqueue();
+			return;
+		}
 		wp_enqueue_script( self::SCRIPT, plugins_url( 'assets/js/admin-export.js', PERFEXPORT_FILE ), array( 'wp-api-fetch', 'wp-a11y', 'wp-i18n' ), PERFEXPORT_VERSION, true );
 		wp_set_script_translations( self::SCRIPT, 'performant-order-export-for-woocommerce' );
 	}
@@ -77,12 +81,19 @@ final class ExportScreen {
 	 * Whether the URL asks for the profile editor (`view=profile`), a view of this page (Decision 7).
 	 */
 	public static function is_profile_view(): bool {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only picks which view to show.
-		return isset( $_GET['view'] ) && 'profile' === sanitize_key( wp_unslash( (string) $_GET['view'] ) );
+		return 'profile' === self::view();
 	}
 
 	/**
-	 * The screen, or the profile editor for `view=profile`.
+	 * The view the URL asks for: '', `profile` or `support` (Copy diagnostics).
+	 */
+	private static function view(): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only picks which view to show.
+		return isset( $_GET['view'] ) ? sanitize_key( wp_unslash( (string) $_GET['view'] ) ) : '';
+	}
+
+	/**
+	 * The screen, the profile editor for `view=profile`, or Copy diagnostics for `view=support`.
 	 */
 	public static function render(): void {
 		if ( ! current_user_can( self::capability() ) ) {
@@ -90,6 +101,10 @@ final class ExportScreen {
 		}
 		if ( self::is_profile_view() ) {
 			ProfileEditor::render();
+			return;
+		}
+		if ( 'support' === self::view() ) {
+			SupportView::render();
 			return;
 		}
 		$profiles = Profiles::all();
@@ -132,6 +147,7 @@ final class ExportScreen {
 			</div>
 			<div id="perfexport-result"></div>
 			<?php PastExports::render(); ?>
+			<p><a href="<?php echo esc_url( add_query_arg( 'view', 'support', add_query_arg( 'page', self::SLUG, admin_url( 'admin.php' ) ) ) ); ?>"><?php esc_html_e( 'Copy diagnostics', 'performant-order-export-for-woocommerce' ); ?></a></p>
 		</div>
 		<?php
 	}

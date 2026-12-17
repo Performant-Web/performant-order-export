@@ -57,6 +57,8 @@ final class Plugin {
 			Admin\BulkExport::register();
 			// Past exports' Delete (SPEC F6).
 			Admin\PastExports::register();
+			// Our facts in Site Health → Info (SPEC F8, CORE C8).
+			SiteHealth::register();
 		}
 
 		/**
