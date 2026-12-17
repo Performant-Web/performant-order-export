@@ -75,7 +75,19 @@ final class ExportColumns {
 	 * @throws \RuntimeException When the file cannot be read or written.
 	 */
 	public static function rewrite_header( array $state ): void {
-		$path = (string) Files::path_for( (string) $state['file_id'] );
+		self::rewrite_file( (string) Files::path_for( (string) $state['file_id'] ), $state, true );
+	}
+
+	/**
+	 * Rewrite_header() for any file: ours, which starts with the exit stub, or one WP-CLI wrote to the
+	 * owner's own path, which does not.
+	 *
+	 * @param string               $path  The file.
+	 * @param array<string, mixed> $state The job state.
+	 * @param bool                 $stub  Whether the file starts with Files::STUB.
+	 * @throws \RuntimeException When the file cannot be read or written.
+	 */
+	public static function rewrite_file( string $path, array $state, bool $stub ): void {
 		$temp = $path . '.tmp';
 		// phpcs:disable WordPress.WP.AlternativeFunctions -- Streams our own export file (SPEC §5.1).
 		$in  = fopen( $path, 'rb' );
@@ -84,9 +96,11 @@ final class ExportColumns {
 			throw new \RuntimeException( esc_html__( 'The export file could not be opened.', 'performant-order-export-for-woocommerce' ) );
 		}
 		try {
-			fgets( $in ); // The exit stub.
+			if ( $stub ) {
+				fgets( $in ); // The exit stub.
+				fwrite( $out, Files::STUB );
+			}
 			fgets( $in ); // The old header: labels never hold a line break.
-			fwrite( $out, Files::STUB );
 			$labels = self::labels( $state );
 			( new CsvWriter( $state['profile']['file'] ) )->write_header( $out, $labels );
 			self::copy_padded( $in, $out, count( $labels ), CsvWriter::options( $state['profile']['file'] ) );
