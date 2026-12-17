@@ -7,6 +7,7 @@
 
 namespace Performant\OrderExport\Tests;
 
+use Performant\OrderExport\CsvWriter;
 use Performant\OrderExport\Rows;
 use Performant\OrderExport\Tests\Fixtures\Orders;
 use WC_Order;
@@ -149,6 +150,70 @@ class RowsTest extends WP_UnitTestCase {
 
 		$this->assertCount( 2, $rows );
 		$this->assertSame( array( 'refund', '-10.00', '-10.00' ), $rows[1] );
+	}
+
+	public function test_a_refund_row_written_as_csv_keeps_its_plain_negative_amount() {
+		$order = $this->orders['taxed'];
+		$items = $order->get_items();
+		$item  = reset( $items );
+		wc_create_refund(
+			array(
+				'order_id'   => $order->get_id(),
+				'amount'     => '10',
+				'line_items' => array(
+					$item->get_id() => array(
+						'qty'          => 1,
+						'refund_total' => '10',
+						'refund_tax'   => array(),
+					),
+				),
+			)
+		);
+		$order = wc_get_order( $order->get_id() );
+
+		$rows   = Rows::for_order( $order, array( 'status', 'total', 'item_total' ), array( 'refunds' => 'rows' ) );
+		$writer = new CsvWriter( array( 'bom' => false ) );
+		$handle = fopen( 'php://memory', 'w+' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- An in-memory stream, not a file.
+		$writer->write_row( $handle, $rows[1] );
+		rewind( $handle );
+		$line = stream_get_contents( $handle );
+		fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- An in-memory stream, not a file.
+
+		$this->assertSame( "refund,-10.00,-10.00\r\n", $line );
+	}
+
+	public function test_a_refund_row_written_as_csv_with_a_comma_decimal_is_quoted_not_guarded() {
+		$order = $this->orders['taxed'];
+		$items = $order->get_items();
+		$item  = reset( $items );
+		wc_create_refund(
+			array(
+				'order_id'   => $order->get_id(),
+				'amount'     => '10',
+				'line_items' => array(
+					$item->get_id() => array(
+						'qty'          => 1,
+						'refund_total' => '10',
+						'refund_tax'   => array(),
+					),
+				),
+			)
+		);
+		$order = wc_get_order( $order->get_id() );
+
+		$layout = array(
+			'refunds' => 'rows',
+			'decimal' => ',',
+		);
+		$rows   = Rows::for_order( $order, array( 'status', 'total', 'item_total' ), $layout );
+		$writer = new CsvWriter( array( 'bom' => false ) );
+		$handle = fopen( 'php://memory', 'w+' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- An in-memory stream, not a file.
+		$writer->write_row( $handle, $rows[1] );
+		rewind( $handle );
+		$line = stream_get_contents( $handle );
+		fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- An in-memory stream, not a file.
+
+		$this->assertSame( "refund,\"-10,00\",\"-10,00\"\r\n", $line );
 	}
 
 	public function test_decimal_comma() {

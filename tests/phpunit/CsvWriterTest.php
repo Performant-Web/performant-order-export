@@ -92,6 +92,59 @@ class CsvWriterTest extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_a_signed_decimal_text_cell_is_not_guarded() {
+		$cells  = array( '-5.00', '-5,00', '-12', '0.00', '5,5' );
+		$output = $this->write(
+			array(
+				'bom'       => false,
+				'delimiter' => ';',
+			),
+			array( $cells )
+		);
+		$this->assertSame( "-5.00;-5,00;-12;0.00;5,5\r\n", $output );
+	}
+
+	public function test_a_signed_decimal_with_a_comma_delimiter_is_quoted_not_guarded() {
+		$output = $this->write(
+			array(
+				'bom'       => false,
+				'delimiter' => ',',
+			),
+			array( array( '-5,00' ) )
+		);
+		$this->assertSame( "\"-5,00\"\r\n", $output );
+	}
+
+	/**
+	 * Text that is not exactly a signed decimal still starts like a formula, so it stays guarded.
+	 *
+	 * @dataProvider not_a_plain_decimal_provider
+	 * @param string $cell The cell text.
+	 */
+	public function test_text_that_is_not_exactly_a_signed_decimal_stays_guarded( string $cell ) {
+		$output = $this->write( array( 'bom' => false ), array( array( $cell ) ) );
+		$this->assertSame( array( "'" . $cell ), $this->parse( substr( $output, 0, -2 ), ',' ) );
+	}
+
+	public function not_a_plain_decimal_provider(): array {
+		return array(
+			'lone minus'          => array( '-' ),
+			'trailing point'      => array( '-5.' ),
+			'leading point'       => array( '-.5' ),
+			'trailing space'      => array( '-5.00 ' ),
+			'two minuses'         => array( '-1-1' ),
+			'plus inside'         => array( '-5+1' ),
+			'exponent'            => array( '-5e3' ),
+			'double minus'        => array( '--5' ),
+			'two points'          => array( '-5.0.0' ),
+			'thousands separator' => array( '-5,000.00' ),
+			'formula payload'     => array( "-5+cmd|' /C calc'!A0" ),
+			'formula'             => array( '=1+1' ),
+			'plus number'         => array( '+5' ),
+			'at sign'             => array( '@SUM(A1)' ),
+		);
+	}
+
 	public function test_numbers_are_never_guarded() {
 		$output = $this->write( array( 'bom' => false ), array( array( -12.5, 12.5, 0, -3 ) ) );
 		$this->assertSame( "-12.5,12.5,0,-3\r\n", $output );

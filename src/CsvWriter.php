@@ -26,6 +26,12 @@ final class CsvWriter {
 	private const GUARDED_START = array( '=', '+', '-', '@', "\t", "\r" );
 
 	/**
+	 * A whole cell that is a signed decimal, with '.' or ',' as the separator. Nothing else may pass the
+	 * guard: no second sign, no exponent, no spaces, no thousands separator.
+	 */
+	private const PLAIN_DECIMAL = '/\A-?\d+(?:[.,]\d+)?\z/';
+
+	/**
 	 * The field separator.
 	 *
 	 * @var string
@@ -138,13 +144,17 @@ final class CsvWriter {
 	}
 
 	/**
-	 * Prefix a text cell that starts like a formula, so a spreadsheet shows it as text. Numbers are
-	 * never guarded (see field()), so a negative refund stays -12.50.
+	 * Prefix a text cell that starts like a formula, so a spreadsheet shows it as text. A cell that is
+	 * exactly a signed decimal (-12.50, -12,50) is left alone: a spreadsheet reads it as a number, so a
+	 * negative refund stays -12.50. The match is whole-string, so -1-1 or -5+cmd are still guarded.
 	 *
 	 * @param string $text The cell text.
 	 * @return string
 	 */
 	private function guard( string $text ): string {
+		if ( 1 === preg_match( self::PLAIN_DECIMAL, $text ) ) {
+			return $text;
+		}
 		if ( '' !== $text && in_array( $text[0], self::GUARDED_START, true ) ) {
 			return "'" . $text;
 		}
