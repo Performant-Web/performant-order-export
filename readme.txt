@@ -22,3 +22,4 @@ Performant Order Export for WooCommerce is in development and not yet released.
 * Saved profiles, free and unlimited: columns (with your own labels) and their order, layout, filters and file options. A starter profile, "Bookkeeping", holds the money columns and no personal data.
 * Export files are kept private: random names in a folder that refuses direct requests (with a PHP exit stub for servers that ignore .htaccess), deleted after 24 hours by a daily clean-up.
 * Exports run in the background in batches of 200 orders (or 20 seconds), with progress and Cancel, so a large export never stops part-way or runs out of memory. Tax by rate gives one column per store tax rate. Developers can change the batch with the `perfexport_batch_size` and `perfexport_batch_seconds` filters.
+* Export routes for the export screen: start, progress, cancel, and a preview of the first 5 rows. Only users who may manage WooCommerce (filter `perfexport_capability`) can use them.

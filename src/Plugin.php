@@ -40,6 +40,9 @@ final class Plugin {
 		// One batch of a background export (SPEC §7 ExportJob, §8).
 		add_action( ExportJob::HOOK, array( ExportJob::class, 'run_batch' ) );
 
+		// The export screen's routes: start, progress, cancel and the preview (SPEC F1).
+		add_action( 'rest_api_init', array( Admin\ExportRest::class, 'register' ) );
+
 		/**
 		 * Fires once the plugin has booted.
 		 */

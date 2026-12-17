@@ -35,8 +35,7 @@ final class ExportJob {
 	 * @return string|WP_Error The job id (32 hex).
 	 */
 	public static function start( Profile $profile, array $filter_overrides, int $user_id ) {
-		$running = (string) get_option( self::RUNNING_OPTION, '' );
-		if ( '' !== $running && 'running' === ( self::state( $running )['status'] ?? '' ) ) {
+		if ( null !== self::current() ) {
 			return new WP_Error( 'perfexport_busy', __( 'An export is already running. Wait for it to finish, or cancel it.', 'performant-order-export-for-woocommerce' ) );
 		}
 
@@ -53,23 +52,19 @@ final class ExportJob {
 			return $handle;
 		}
 
-		$rate_ids = in_array( TaxColumns::ALL, $profile->column_keys(), true ) ? TaxColumns::store_rate_ids() : array();
-		$state    = array(
-			'status'    => 'running',
-			'profile'   => $profile->to_array(),
-			'filters'   => $filters,
-			'total'     => $total,
-			'written'   => 0,
-			'rows'      => 0,
-			'read'      => 0,
-			'last_id'   => 0,
-			'file_id'   => $file_id,
-			'user_id'   => $user_id,
-			'started'   => time(),
-			'finished'  => 0,
-			'error'     => '',
-			'tax_rates' => $rate_ids,
-			'extra'     => array(),
+		$state = self::columns_state( $profile ) + array(
+			'status'   => 'running',
+			'filters'  => $filters,
+			'total'    => $total,
+			'written'  => 0,
+			'rows'     => 0,
+			'read'     => 0,
+			'last_id'  => 0,
+			'file_id'  => $file_id,
+			'user_id'  => $user_id,
+			'started'  => time(),
+			'finished' => 0,
+			'error'    => '',
 		);
 
 		try {
@@ -134,6 +129,48 @@ final class ExportJob {
 			wp_delete_file( $path );
 		}
 		return true;
+	}
+
+	/**
+	 * The id of the running job, or null when none runs (the lock that refuses a second start).
+	 */
+	public static function current(): ?string {
+		$id = (string) get_option( self::RUNNING_OPTION, '' );
+		return '' !== $id && 'running' === ( self::state( $id )['status'] ?? '' ) ? $id : null;
+	}
+
+	/**
+	 * The header a new export of the profile starts with; the preview shows the same.
+	 *
+	 * @param Profile $profile The profile.
+	 * @return list<string>
+	 */
+	public static function header( Profile $profile ): array {
+		return self::labels( self::columns_state( $profile ) );
+	}
+
+	/**
+	 * The column keys Rows gets for a new export of the profile.
+	 *
+	 * @param Profile $profile The profile.
+	 * @return list<string>
+	 */
+	public static function column_keys( Profile $profile ): array {
+		return self::keys( self::columns_state( $profile ) );
+	}
+
+	/**
+	 * The part of a job's state that decides its columns, at start.
+	 *
+	 * @param Profile $profile The profile.
+	 * @return array{profile: array<string, mixed>, tax_rates: list<int>, extra: list<int>}
+	 */
+	private static function columns_state( Profile $profile ): array {
+		return array(
+			'profile'   => $profile->to_array(),
+			'tax_rates' => in_array( TaxColumns::ALL, $profile->column_keys(), true ) ? TaxColumns::store_rate_ids() : array(),
+			'extra'     => array(),
+		);
 	}
 
 	/**
