@@ -26,7 +26,12 @@
 
 	function filters() {
 		const data = new FormData( form );
+		const ticked = data
+			.getAll( 'order_ids[]' )
+			.map( ( id ) => parseInt( id, 10 ) );
 		return {
+			// The ticked orders (SPEC F1), with every status; the filters are not shown then.
+			...( ticked.length ? { order_ids: ticked } : {} ),
 			profile: data.get( 'profile' ) || '',
 			date_type: data.get( 'date_type' ) || '',
 			from: data.get( 'from' ) || '',

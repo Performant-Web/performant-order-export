@@ -157,6 +157,22 @@ class ExportRestTest extends WP_UnitTestCase {
 		$this->assertSame( 204, $this->request( 'GET', '/exports/current' )->get_status() );
 	}
 
+	public function test_starting_with_order_ids_forgets_the_ticked_orders(): void {
+		$ids = $this->make_orders( 2 );
+		\Performant\OrderExport\Admin\BulkExport::remember( get_current_user_id(), $ids );
+		$start = $this->request(
+			'POST',
+			'/exports',
+			array(
+				'profile'   => 'test',
+				'order_ids' => $ids,
+			)
+		);
+		$this->assertSame( 201, $start->get_status() );
+		$this->assertSame( 2, $start->get_data()['total'] );
+		$this->assertSame( array(), \Performant\OrderExport\Admin\BulkExport::selection( get_current_user_id() ) );
+	}
+
 	public function test_cancel_of_a_running_job_and_a_second_start_is_busy(): void {
 		$this->make_orders( 1 );
 		$id   = $this->request( 'POST', '/exports', array( 'profile' => 'test' ) )->get_data()['id'];

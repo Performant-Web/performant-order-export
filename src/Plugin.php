@@ -48,6 +48,8 @@ final class Plugin {
 			Admin\ExportScreen::register();
 			// The profile editor's save and delete (SPEC F4).
 			Admin\ProfileActions::register();
+			// "Export with Order Export" on the Orders list (SPEC F1).
+			Admin\BulkExport::register();
 		}
 
 		/**
