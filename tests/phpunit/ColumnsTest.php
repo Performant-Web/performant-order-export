@@ -173,9 +173,12 @@ class ColumnsTest extends WP_UnitTestCase {
 		};
 		wp_cache_flush();
 		add_filter( 'query', $watch );
+		$item = current( $order->get_items() );
 		foreach ( Columns::all() as $column ) {
-			$column->read( $order );
+			$column->read( $order, $item );
 		}
+		Columns::get( 'attr:color' )->read( $order, $item );
+		Columns::get( 'pmeta:_price' )->read( $order, $item );
 		Columns::get( 'meta:_invoice_number' )->read( $order );
 		remove_filter( 'query', $watch );
 
