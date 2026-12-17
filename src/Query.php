@@ -28,16 +28,19 @@ final class Query {
 	);
 
 	/**
-	 * Order ids after $after_id, in ascending id order: keyset paging, so an order created during an
-	 * export never shifts a later page.
+	 * Order ids after $after_id, in ascending id order, so an order created during an export never
+	 * shifts a later page.
 	 *
 	 * @param array<string, mixed> $filters  The filters.
 	 * @param int                  $after_id Return only ids greater than this.
 	 * @param int                  $limit    Page size.
+	 * @param int                  $read     Ids earlier calls of this export returned (before the product
+	 *                                       filter). Used only on the posts store (HPOS off).
 	 * @return int[]
 	 * @throws \InvalidArgumentException When the filters are invalid.
+	 * @throws \RuntimeException When orders change too fast for the posts store to keep its place.
 	 */
-	public static function page( array $filters, int $after_id, int $limit ): array {
+	public static function page( array $filters, int $after_id, int $limit, int $read = 0 ): array {
 		$args = self::args( $filters ) + array(
 			'return'  => 'ids',
 			'orderby' => 'ID',
@@ -45,8 +48,7 @@ final class Query {
 			'limit'   => max( 1, $limit ),
 		);
 
-		$ids = self::with_id_after( $after_id, $args );
-		return array_map( 'intval', is_array( $ids ) ? $ids : array() );
+		return self::with_id_after( $after_id, $args, $read );
 	}
 
 	/**
@@ -189,18 +191,20 @@ final class Query {
 	}
 
 	/**
-	 * Run wc_get_orders() with only ids greater than $after_id.
+	 * One page of ids greater than $after_id, from WooCommerce's own query arguments only.
 	 *
-	 * With HPOS this is WooCommerce's field_query. The posts store has no such argument, so its
-	 * WP_Query gets the bound through posts_where, for this one query only.
+	 * With HPOS this is WooCommerce's field_query. The posts store has no id bound argument for its
+	 * WP_Query and our own SQL is ruled out (Must never 3), so see posts_store_page().
 	 *
 	 * @param int                  $after_id The keyset bound.
-	 * @param array<string, mixed> $args     The wc_get_orders() arguments.
-	 * @return mixed
+	 * @param array<string, mixed> $args     The wc_get_orders() arguments, with limit.
+	 * @param int                  $read     Ids earlier pages of this export returned.
+	 * @return int[]
+	 * @throws \RuntimeException When the orders change too fast to find the place.
 	 */
-	private static function with_id_after( int $after_id, array $args ) {
+	private static function with_id_after( int $after_id, array $args, int $read ): array {
 		if ( $after_id <= 0 ) {
-			return wc_get_orders( $args );
+			return self::ids_of( $args );
 		}
 		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
 			$args['field_query'] = array(
@@ -211,18 +215,67 @@ final class Query {
 					'type'    => 'NUMERIC',
 				),
 			);
-			return wc_get_orders( $args );
+			return self::ids_of( $args );
+		}
+		return self::posts_store_page( $after_id, $args, $read );
+	}
+
+	/**
+	 * Posts store: find the first id greater than $after_id with offset paging, made exact by a search.
+	 *
+	 * Start where the earlier pages left off ($read minus one page). If orders left the set, that is
+	 * too late: step back until a window reaches $after_id. If orders entered the set below it, the
+	 * window holds nothing new: step forward. Each step is one wc_get_orders() call.
+	 *
+	 * @param int                  $after_id The keyset bound.
+	 * @param array<string, mixed> $args     The wc_get_orders() arguments, with limit.
+	 * @param int                  $read     Ids earlier pages of this export returned.
+	 * @return int[]
+	 * @throws \RuntimeException After 20 queries.
+	 */
+	private static function posts_store_page( int $after_id, array $args, int $read ): array {
+		$limit   = (int) $args['limit'];
+		$window  = 2 * $limit;
+		$offset  = max( 0, $read - $limit );
+		$forward = false;
+
+		for ( $queries = 0; $queries < 20; $queries++ ) {
+			$paged = array_merge(
+				$args,
+				array(
+					'limit'  => $window,
+					'offset' => $offset,
+				)
+			);
+			$ids   = self::ids_of( $paged );
+
+			if ( ! $forward && $offset > 0 && ( ! $ids || $ids[0] > $after_id ) ) {
+				$offset = max( 0, $offset - $window );
+				continue;
+			}
+			$forward = true;
+
+			$kept = array_values( array_filter( $ids, static fn( int $id ): bool => $id > $after_id ) );
+			if ( $kept ) {
+				return array_slice( $kept, 0, $limit );
+			}
+			if ( count( $ids ) < $window ) {
+				return array();
+			}
+			$offset += $window;
 		}
 
-		$where = static function ( string $sql ) use ( $after_id ): string {
-			global $wpdb;
-			return $sql . $wpdb->prepare( " AND {$wpdb->posts}.ID > %d", $after_id );
-		};
-		add_filter( 'posts_where', $where );
-		try {
-			return wc_get_orders( $args );
-		} finally {
-			remove_filter( 'posts_where', $where );
-		}
+		throw new \RuntimeException( esc_html__( 'Orders changed too fast during the export. Start it again.', 'performant-order-export-for-woocommerce' ) );
+	}
+
+	/**
+	 * The ids wc_get_orders() returns for the arguments.
+	 *
+	 * @param array<string, mixed> $args The wc_get_orders() arguments.
+	 * @return int[]
+	 */
+	private static function ids_of( array $args ): array {
+		$ids = wc_get_orders( $args );
+		return array_map( 'intval', is_array( $ids ) ? $ids : array() );
 	}
 }
