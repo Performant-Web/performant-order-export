@@ -18,6 +18,7 @@ const REST: string[] = [
 ];
 const AJAX: string[] = [];
 const ADMIN_POST: string[] = [
+	'admin_post_perfexport_delete_export',
 	'admin_post_perfexport_delete_profile',
 	'admin_post_perfexport_download',
 	'admin_post_perfexport_save_profile',

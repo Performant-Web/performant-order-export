@@ -198,7 +198,25 @@
 		}
 	}
 
+	// Fetch the screen again and swap in its "Past exports" section, so the new export is listed.
+	function refreshHistory() {
+		window
+			.fetch( window.location.href, { credentials: 'same-origin' } )
+			.then( ( response ) => response.text() )
+			.then( ( html ) => {
+				const fresh = new window.DOMParser()
+					.parseFromString( html, 'text/html' )
+					.getElementById( 'perfexport-history' );
+				const current = $( 'perfexport-history' );
+				if ( fresh && current ) {
+					current.replaceWith( fresh );
+				}
+			} )
+			.catch( () => {} );
+	}
+
 	function done( job ) {
+		refreshHistory();
 		if ( ! job.written ) {
 			notice(
 				'info',

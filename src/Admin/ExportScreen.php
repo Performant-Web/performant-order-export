@@ -131,6 +131,7 @@ final class ExportScreen {
 				<p><button type="button" class="button" id="perfexport-cancel"><?php esc_html_e( 'Cancel', 'performant-order-export-for-woocommerce' ); ?></button></p>
 			</div>
 			<div id="perfexport-result"></div>
+			<?php PastExports::render(); ?>
 		</div>
 		<?php
 	}
@@ -181,14 +182,16 @@ final class ExportScreen {
 	}
 
 	/**
-	 * "Profile saved." or "Profile deleted." after the editor's redirect (no transient: the URL says it).
+	 * "Profile saved.", "Profile deleted." or a past export's Delete notice after a redirect (no transient: the URL says it).
 	 */
 	private static function saved_notice(): void {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only picks which notice to show.
 		$notice   = isset( $_GET['perfexport_notice'] ) ? sanitize_key( wp_unslash( (string) $_GET['perfexport_notice'] ) ) : '';
 		$messages = array(
-			'saved'   => __( 'Profile saved.', 'performant-order-export-for-woocommerce' ),
-			'deleted' => __( 'Profile deleted.', 'performant-order-export-for-woocommerce' ),
+			'saved'          => __( 'Profile saved.', 'performant-order-export-for-woocommerce' ),
+			'deleted'        => __( 'Profile deleted.', 'performant-order-export-for-woocommerce' ),
+			'export_deleted' => __( 'Export deleted.', 'performant-order-export-for-woocommerce' ),
+			'export_gone'    => __( 'That export was already deleted.', 'performant-order-export-for-woocommerce' ),
 		);
 		if ( isset( $messages[ $notice ] ) ) {
 			echo '<div class="notice notice-success"><p>' . esc_html( $messages[ $notice ] ) . '</p></div>';

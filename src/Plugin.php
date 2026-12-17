@@ -50,6 +50,8 @@ final class Plugin {
 			Admin\ProfileActions::register();
 			// "Export with Order Export" on the Orders list (SPEC F1).
 			Admin\BulkExport::register();
+			// Past exports' Delete (SPEC F6).
+			Admin\PastExports::register();
 		}
 
 		/**

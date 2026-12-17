@@ -304,6 +304,32 @@ final class ExportJob {
 		}
 		$state['finished'] = time();
 		self::save( $id, $state );
+		if ( 'done' === $state['status'] ) {
+			self::record( $state );
+		}
+	}
+
+	/**
+	 * Add a finished job to the past exports (SPEC F6). The size is what the download sends, without the stub.
+	 *
+	 * @param array<string, mixed> $state The job state.
+	 */
+	private static function record( array $state ): void {
+		$path  = Files::path_for( (string) $state['file_id'] );
+		$bytes = null !== $path && is_file( $path ) ? (int) filesize( $path ) - strlen( Files::STUB ) : 0;
+		History::record(
+			array(
+				'file_id'      => $state['file_id'],
+				'profile_id'   => $state['profile']['id'] ?? '',
+				'profile_name' => $state['profile']['name'] ?? '',
+				'started'      => $state['started'],
+				'finished'     => $state['finished'],
+				'orders'       => $state['written'],
+				'rows'         => $state['rows'],
+				'bytes'        => max( 0, $bytes ),
+				'user_id'      => $state['user_id'],
+			)
+		);
 	}
 
 	/**
