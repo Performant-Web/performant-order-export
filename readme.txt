@@ -46,6 +46,7 @@ Yes, with two filters. `perfexport_columns` adds a column to the picker and to e
 
 = 0.1.0 =
 * In development.
+* Refund amounts with refunds as rows are written as plain negative numbers (-10.00, or -10,00 with the decimal comma), not prefixed with an apostrophe. Text that is not exactly a signed decimal is still guarded against formulas.
 * Line-item columns: name, SKU, quantity, price, line totals and tax, and any product attribute or product meta key typed by name.
 * Layouts: one row per order (line items joined with " | ") or one row per line item, order columns on every item row or the first only, refunds as rows with negative amounts or as columns; decimal comma or point; ISO 8601 or the site's date format. Developers can change a row with the `perfexport_row` filter.
 * Saved profiles, free and unlimited: columns (with your own labels) and their order, layout, filters and file options. A starter profile, "Bookkeeping", holds the money columns and no personal data.
