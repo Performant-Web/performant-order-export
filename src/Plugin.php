@@ -59,6 +59,8 @@ final class Plugin {
 			Admin\PastExports::register();
 			// Our facts in Site Health → Info (SPEC F8, CORE C8).
 			SiteHealth::register();
+			// "Keep data" on uninstall (SPEC §10, CORE C12).
+			Lifecycle::register();
 		}
 
 		/**
