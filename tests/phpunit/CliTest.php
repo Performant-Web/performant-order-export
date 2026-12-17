@@ -1,0 +1,328 @@
+<?php
+/**
+ * The WP-CLI export, run through the WP_CLI test double.
+ *
+ * @package Performant\OrderExport
+ */
+
+namespace Performant\OrderExport\Tests;
+
+use Performant\OrderExport\Cli;
+use Performant\OrderExport\CsvWriter;
+use Performant\OrderExport\ExportColumns;
+use Performant\OrderExport\Profile;
+use Performant\OrderExport\Profiles;
+use Performant\OrderExport\Query;
+use Performant\OrderExport\Rows;
+use Performant\OrderExport\Tests\Fixtures\Orders;
+use WC_DateTime;
+use WC_Order;
+use WP_CLI;
+use WP_CLI_Test_Error;
+use WP_UnitTestCase;
+
+require_once __DIR__ . '/Fixtures/Orders.php';
+
+/**
+ * Covers Cli (SPEC F7, Must never 1 and 3).
+ */
+class CliTest extends WP_UnitTestCase {
+
+	/**
+	 * The output path of the test.
+	 *
+	 * @var string
+	 */
+	private string $path = '';
+
+	public function set_up() {
+		parent::set_up();
+		if ( ! class_exists( 'WooCommerce' ) ) {
+			$this->markTestSkipped( 'WooCommerce is not active.' );
+		}
+		WP_CLI::reset();
+		$this->path = get_temp_dir() . 'perfexport-cli-' . wp_generate_password( 8, false ) . '.csv';
+	}
+
+	public function tear_down() {
+		if ( '' !== $this->path && file_exists( $this->path ) ) {
+			wp_delete_file( $this->path );
+		}
+		delete_option( Profiles::OPTION );
+		remove_all_filters( 'perfexport_batch_size' );
+		remove_all_filters( 'woocommerce_order_query_args' );
+		parent::tear_down();
+	}
+
+	/**
+	 * Run the command with these options and --output set to the test's path.
+	 *
+	 * @param array<string, string> $options The options.
+	 */
+	private function export( array $options ): void {
+		Cli::export( array(), $options + array( 'output' => $this->path ) );
+	}
+
+	/**
+	 * Run the command, expecting it to end in an error.
+	 *
+	 * @param array<string, string> $options The options.
+	 * @return string The error message.
+	 */
+	private function export_error( array $options ): string {
+		try {
+			$this->export( $options );
+		} catch ( WP_CLI_Test_Error $e ) {
+			return $e->getMessage();
+		}
+		$this->fail( 'Expected an error.' );
+	}
+
+	/**
+	 * The file's CSV records, header first.
+	 *
+	 * @return list<list<string|null>>
+	 */
+	private function records(): array {
+		$records = array();
+		$handle  = fopen( $this->path, 'rb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		while ( false !== ( $record = fgetcsv( $handle, null, ',', '"', '' ) ) ) { // phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition
+			$records[] = $record;
+		}
+		fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		return $records;
+	}
+
+	/**
+	 * The records the profile gives for these orders, through the same writer, header first.
+	 *
+	 * @param Profile    $profile The profile.
+	 * @param WC_Order[] $orders  The orders.
+	 * @return list<list<string|null>>
+	 */
+	private function expected( Profile $profile, array $orders ): array {
+		$handle = fopen( 'php://memory', 'w+b' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		$writer = new CsvWriter( $profile->file() );
+		$writer->write_header( $handle, ExportColumns::header( $profile ) );
+		foreach ( $orders as $order ) {
+			foreach ( Rows::for_order( wc_get_order( $order->get_id() ), ExportColumns::column_keys( $profile ), $profile->layout() ) as $row ) {
+				$writer->write_row( $handle, $row );
+			}
+		}
+		rewind( $handle );
+		$records = array();
+		while ( false !== ( $record = fgetcsv( $handle, null, ',', '"', '' ) ) ) { // phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition
+			$records[] = $record;
+		}
+		fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		return $records;
+	}
+
+	/**
+	 * Completed orders with one line each.
+	 *
+	 * @param int $count How many.
+	 * @return list<int> Their ids, ascending.
+	 */
+	private function make_orders( int $count ): array {
+		$product = new \WC_Product_Simple();
+		$product->set_name( 'Mug' );
+		$product->set_regular_price( '10' );
+		$product->save();
+		$ids = array();
+		for ( $i = 0; $i < $count; $i++ ) {
+			$order = wc_create_order();
+			$order->add_product( $product, 1 );
+			$order->calculate_totals( false );
+			$order->set_status( 'completed' );
+			$order->save();
+			$ids[] = $order->get_id();
+		}
+		return $ids;
+	}
+
+	public function test_bookkeeping_writes_the_header_and_each_order_in_id_order(): void {
+		$orders   = Orders::create();
+		$statuses = Query::default_statuses();
+		$selected = array_values( array_filter( $orders, static fn( WC_Order $order ): bool => in_array( 'wc-' . $order->get_status(), $statuses, true ) ) );
+		usort( $selected, static fn( WC_Order $a, WC_Order $b ): int => $a->get_id() <=> $b->get_id() );
+		$this->assertNotEmpty( $selected );
+
+		$this->export( array( 'profile' => 'bookkeeping' ) );
+
+		$this->assertSame( $this->expected( Profile::starter(), $selected ), $this->records() );
+		$this->assertSame( array(), WP_CLI::$errors );
+		$this->assertCount( 1, WP_CLI::$successes );
+		$this->assertStringContainsString( sprintf( 'Wrote %d orders', count( $selected ) ), WP_CLI::$successes[0] );
+		$this->assertStringContainsString( $this->path, WP_CLI::$successes[0] );
+	}
+
+	public function test_status_writes_only_those_orders(): void {
+		$orders = Orders::create();
+		$orders['second_currency']->update_status( 'processing' );
+		$completed = array_values( array_filter( $orders, static fn( WC_Order $order ): bool => 'completed' === wc_get_order( $order->get_id() )->get_status() ) );
+		$this->assertNotEmpty( $completed );
+
+		$this->export(
+			array(
+				'profile' => 'Bookkeeping',
+				'status'  => 'completed',
+			)
+		);
+
+		$this->assertCount( count( $completed ) + 1, $this->records() );
+		$this->assertSame( $this->expected( Profile::starter(), $completed ), $this->records() );
+	}
+
+	public function test_from_and_to_bound_by_the_profiles_date_type(): void {
+		$ids = $this->make_orders( 3 );
+		foreach ( array( '2026-02-28 12:00:00', '2026-03-05 12:00:00', '2026-03-11 12:00:00' ) as $i => $local ) {
+			$order = wc_get_order( $ids[ $i ] );
+			$order->set_date_completed( ( new WC_DateTime( $local, wp_timezone() ) )->getTimestamp() );
+			// Created dates all inside the range, so only the completed date can exclude.
+			$order->set_date_created( ( new WC_DateTime( '2026-03-05 12:00:00', wp_timezone() ) )->getTimestamp() );
+			$order->save();
+		}
+		Profiles::save(
+			Profile::from_array(
+				array(
+					'name'    => 'By completion',
+					'columns' => array( 'order_number' ),
+					'filters' => array( 'date_type' => 'completed' ),
+					'file'    => array( 'bom' => false ),
+				)
+			)
+		);
+
+		$this->export(
+			array(
+				'profile' => 'by completion',
+				'from'    => '2026-03-01',
+				'to'      => '2026-03-10',
+			)
+		);
+
+		$records = $this->records();
+		$this->assertCount( 2, $records );
+		$this->assertSame( wc_get_order( $ids[1] )->get_order_number(), $records[1][0] );
+	}
+
+	/**
+	 * Each bad input, and the message it gives.
+	 *
+	 * @return array<string, array{array<string, string>, string}>
+	 */
+	public static function bad_inputs(): array {
+		return array(
+			'unknown profile' => array( array( 'profile' => 'Nope' ), 'No profile named "Nope". Profiles: Bookkeeping' ),
+			'invalid date'    => array(
+				array(
+					'profile' => 'Bookkeeping',
+					'from'    => '2026-13-01',
+				),
+				'"2026-13-01" is not a date',
+			),
+			'from after to'   => array(
+				array(
+					'profile' => 'Bookkeeping',
+					'from'    => '2026-03-02',
+					'to'      => '2026-03-01',
+				),
+				'The "from" date is after the "to" date.',
+			),
+			'unknown status'  => array(
+				array(
+					'profile' => 'Bookkeeping',
+					'status'  => 'completed,shipped',
+				),
+				'Unknown order status "shipped"',
+			),
+		);
+	}
+
+	/**
+	 * Bad input ends in an error before any file is created.
+	 *
+	 * @dataProvider bad_inputs
+	 *
+	 * @param array<string, string> $options The options.
+	 * @param string                $message Part of the error.
+	 */
+	public function test_bad_input_is_an_error_and_writes_no_file( array $options, string $message ): void {
+		$this->make_orders( 1 );
+
+		$this->assertStringContainsString( $message, $this->export_error( $options ) );
+		$this->assertFileDoesNotExist( $this->path );
+		$this->assertSame( array(), WP_CLI::$successes );
+	}
+
+	public function test_an_existing_file_is_an_error_and_is_left_as_it_was(): void {
+		$this->make_orders( 1 );
+		file_put_contents( $this->path, 'mine' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+
+		$this->assertStringContainsString( 'already exists', $this->export_error( array( 'profile' => 'Bookkeeping' ) ) );
+		$this->assertSame( 'mine', file_get_contents( $this->path ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	}
+
+	public function test_an_unwritable_path_is_an_error(): void {
+		$this->path = get_temp_dir() . 'perfexport-no-such-folder/out.csv';
+
+		$this->assertStringContainsString( 'could not be created', $this->export_error( array( 'profile' => 'Bookkeeping' ) ) );
+		$this->assertFileDoesNotExist( $this->path );
+	}
+
+	public function test_a_failure_mid_way_deletes_the_partial_file(): void {
+		$this->make_orders( 3 );
+		add_filter( 'perfexport_batch_size', static fn(): int => 1 );
+		add_filter(
+			'perfexport_row',
+			static function ( array $row ) {
+				static $calls = 0;
+				if ( ++$calls > 1 ) {
+					throw new \RuntimeException( 'Disk full' );
+				}
+				return $row;
+			}
+		);
+
+		try {
+			$this->assertSame( 'Disk full', $this->export_error( array( 'profile' => 'Bookkeeping' ) ) );
+		} finally {
+			remove_all_filters( 'perfexport_row' );
+		}
+		$this->assertFileDoesNotExist( $this->path );
+	}
+
+	public function test_zero_orders_writes_only_the_header(): void {
+		$this->export( array( 'profile' => 'Bookkeeping' ) );
+
+		$this->assertSame( $this->expected( Profile::starter(), array() ), $this->records() );
+		$this->assertStringStartsWith( 'Wrote 0 orders (0 rows)', WP_CLI::$successes[0] );
+	}
+
+	public function test_pages_of_the_batch_size_write_each_order_once(): void {
+		$ids = $this->make_orders( 5 );
+		add_filter( 'perfexport_batch_size', static fn(): int => 2 );
+		$pages = 0;
+		add_filter(
+			'woocommerce_order_query_args',
+			static function ( array $args ) use ( &$pages ) {
+				if ( 2 === (int) ( $args['limit'] ?? 0 ) ) {
+					++$pages;
+				}
+				return $args;
+			}
+		);
+
+		$this->export(
+			array(
+				'profile' => 'Bookkeeping',
+				'status'  => 'completed',
+			)
+		);
+
+		$this->assertSame( 3, $pages );
+		$numbers = array_column( array_slice( $this->records(), 1 ), 0 );
+		$this->assertSame( array_map( static fn( int $id ): string => wc_get_order( $id )->get_order_number(), $ids ), $numbers );
+	}
+}

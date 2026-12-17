@@ -13,3 +13,4 @@ parameters:
 	scanFiles:
 		- tests/phpstan-woocommerce.php
 		- tests/phpstan-woocommerce-utilities.php
+		- tests/wp-cli-stubs.php

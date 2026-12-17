@@ -13,6 +13,12 @@ Export WooCommerce orders to CSV with exactly the columns your bookkeeper wants.
 
 Performant Order Export for WooCommerce is in development and not yet released.
 
+== Frequently Asked Questions ==
+
+= Can I export from the command line (WP-CLI)? =
+
+Yes. `wp performant-orders export --profile=Bookkeeping --from=2026-01-01 --to=2026-03-31 --output=/path/to/q1.csv` writes the same file the export screen would, straight to the path, in batches, so memory stays flat on big stores. `--profile` takes a profile's name or id. `--from` and `--to` (YYYY-MM-DD) are optional and use the profile's date type. `--status=completed,processing` replaces the profile's statuses. The file must not exist yet: an export never overwrites one. On a multisite network, `--url` picks the store.
+
 == Changelog ==
 
 = 0.1.0 =
@@ -27,3 +33,4 @@ Performant Order Export for WooCommerce is in development and not yet released.
 * The export screen, WooCommerce → Order Export: pick a profile, a date range (created, paid or completed), statuses, currency, payment method and product; Preview shows the first 5 rows; Export shows progress with Cancel, and a Download button when done.
 * The profile editor (New profile, Edit profile on the export screen): pick columns by group, with personal data marked; add order meta, product attribute and product meta keys by name; order and rename the columns in your file; choose the layout, the file options and the saved filters; save, save as a new profile, or delete.
 * "Export with Order Export" in the Orders list's bulk actions: tick orders, choose it, and the export screen exports exactly those orders, whatever their status, with the profile you pick.
+* WP-CLI: `wp performant-orders export --profile=<name> [--from=<date>] [--to=<date>] [--status=<list>] --output=<path>` writes an export straight to a file, in batches, with a progress bar. It never overwrites a file, and a failed export leaves no partial file.

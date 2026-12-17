@@ -51,5 +51,10 @@ tests_add_filter(
 
 require $perfexport_tests_dir . '/includes/bootstrap.php';
 
+// The WP-CLI double for CliTest; WP_CLI stays undefined, so the plugin does not register the command.
+if ( ! class_exists( 'WP_CLI' ) ) {
+	require dirname( __DIR__ ) . '/wp-cli-stubs.php';
+}
+
 // get_plugin_data() for the header tests.
 require_once ABSPATH . 'wp-admin/includes/plugin.php';

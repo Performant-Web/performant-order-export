@@ -248,14 +248,15 @@ final class ExportJob {
 	}
 
 	/**
-	 * Write one order's rows, when it passes the product filter, and move the job past it.
+	 * Write one order's rows, when it passes the product filter, and move the job past it. WP-CLI's
+	 * export (Cli) writes with this too, so both give the same rows.
 	 *
 	 * @param CsvWriter            $writer   The writer.
 	 * @param resource             $handle   The file.
 	 * @param int                  $order_id The order id.
 	 * @param array<string, mixed> $state    The job state, updated in place.
 	 */
-	private static function write_order( CsvWriter $writer, $handle, int $order_id, array &$state ): void {
+	public static function write_order( CsvWriter $writer, $handle, int $order_id, array &$state ): void {
 		$order      = wc_get_order( $order_id );
 		$product_id = (int) ( $state['filters']['product_id'] ?? 0 );
 		if ( $order instanceof \WC_Order && ( 0 === $product_id || Query::matches_product( $order, $product_id ) ) ) {
