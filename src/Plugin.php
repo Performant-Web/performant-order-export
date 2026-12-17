@@ -46,6 +46,8 @@ final class Plugin {
 		// WooCommerce → Order Export (SPEC F1, Decision 7), in the admin only.
 		if ( is_admin() ) {
 			Admin\ExportScreen::register();
+			// The profile editor's save and delete (SPEC F4).
+			Admin\ProfileActions::register();
 		}
 
 		/**

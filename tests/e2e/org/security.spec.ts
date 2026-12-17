@@ -1,6 +1,6 @@
 import { request as playwrightRequest, type APIRequestContext } from '@playwright/test';
 import { test, expect, RequestUtils } from '@wordpress/e2e-test-utils-playwright';
-import { securityProbe } from '../utils/debug-log';
+import { securityProbe, wpCli } from '../utils/debug-log';
 import { setPluginStatus } from '../utils/main-flow';
 
 // Org pain suite, security (QUALITY §3, SPEC §10): every entry point of ours refuses anonymous users,
@@ -17,7 +17,11 @@ const REST: string[] = [
 	'/perfexport/v1/preview',
 ];
 const AJAX: string[] = [];
-const ADMIN_POST: string[] = [ 'admin_post_perfexport_download' ];
+const ADMIN_POST: string[] = [
+	'admin_post_perfexport_delete_profile',
+	'admin_post_perfexport_download',
+	'admin_post_perfexport_save_profile',
+];
 
 // Each export route with a request that would act if it were let through ('/perfexport/v1' only lists
 // the routes, as every REST namespace does). The id is well formed but unknown.
@@ -48,6 +52,30 @@ async function statuses( request: APIRequestContext, nonce?: string ): Promise< 
 function expected( status: number ): string[] {
 	return CALLS.map( ( { method, route } ) => `${ method } ${ route }: ${ status }` );
 }
+
+/**
+ * The profile editor's save and delete (#26), each as it would act if let through: save a new profile,
+ * delete Bookkeeping. Returns `action: status` lines; redirects are not followed.
+ */
+async function profileActions( request: APIRequestContext, nonce?: string ): Promise< string[] > {
+	const withNonce = nonce === undefined ? {} : { _wpnonce: nonce };
+	const save = await request.post( '/wp-admin/admin-post.php', {
+		form: { action: 'perfexport_save_profile', name: 'Security probe', 'pick[]': 'total', ...withNonce },
+		maxRedirects: 0,
+	} );
+	const del = await request.get( '/wp-admin/admin-post.php', {
+		params: { action: 'perfexport_delete_profile', profile: 'bookkeeping', ...withNonce },
+		maxRedirects: 0,
+	} );
+	return [ `save: ${ refused( save.status() ) }`, `delete: ${ refused( del.status() ) }` ];
+}
+
+/** "refused" for a 4xx (admin-post.php answers 400 to anonymous users, our guard 403), else the status. */
+function refused( status: number ): string {
+	return status >= 400 && status < 500 ? 'refused' : String( status );
+}
+
+const REFUSED = [ 'save: refused', 'delete: refused' ];
 
 type Probe = { ajax: string[]; admin_post: string[]; rest: string[]; nonce: string };
 
@@ -95,5 +123,34 @@ test.describe( 'Org pain suite: our entry points', () => {
 		const { nonce } = ( await probe.json() ) as Probe;
 		const current = await page.request.get( '/index.php?rest_route=/perfexport/v1/exports/current', { headers: { 'X-WP-Nonce': nonce } } );
 		expect( current.status(), 'no export was started' ).toBe( 204 );
+	} );
+
+	test( 'profile save and delete refuse anonymous users, subscribers and a missing or wrong nonce, and change nothing', async ( {
+		page,
+		requestUtils,
+		baseURL,
+	} ) => {
+		const before = wpCli( 'option get perfexport_profiles --format=json' );
+
+		const anonymous = await playwrightRequest.newContext( { baseURL, storageState: { cookies: [], origins: [] } } );
+		expect( await profileActions( anonymous ), 'anonymous' ).toEqual( REFUSED );
+		await anonymous.dispose();
+
+		const username = `perfexport-subscriber-${ Date.now() }`;
+		const password = 'subscriber-password';
+		const user = await requestUtils.createUser( { username, email: `${ username }@example.com`, password, roles: [ 'subscriber' ] } );
+		const subscriberContext = await playwrightRequest.newContext( { baseURL } );
+		const subscriber = new RequestUtils( subscriberContext, { user: { username, password } } );
+		await subscriber.setupRest();
+		const own = await subscriberContext.get( '/wp-admin/admin-ajax.php?action=e2e_security_probe&nonce_for=perfexport_save_profile' );
+		const { nonce: subscriberNonce } = ( await own.json() ) as Probe;
+		expect( await profileActions( subscriberContext, subscriberNonce ), 'a subscriber with their own nonce' ).toEqual( REFUSED );
+		await subscriberContext.dispose();
+		await requestUtils.rest( { method: 'DELETE', path: `/wp/v2/users/${ user.id }`, params: { force: true, reassign: 1 } } );
+
+		expect( await profileActions( page.request ), 'the administrator without a nonce' ).toEqual( REFUSED );
+		expect( await profileActions( page.request, 'wrong-nonce' ), 'the administrator with a wrong nonce' ).toEqual( REFUSED );
+
+		expect( wpCli( 'option get perfexport_profiles --format=json' ), 'no profile was saved or deleted' ).toBe( before );
 	} );
 } );

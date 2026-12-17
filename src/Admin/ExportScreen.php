@@ -65,16 +65,32 @@ final class ExportScreen {
 			wp_enqueue_script( 'wc-enhanced-select' );
 			wp_enqueue_style( 'woocommerce_admin_styles' );
 		}
+		if ( self::is_profile_view() ) {
+			ProfileEditor::enqueue();
+			return;
+		}
 		wp_enqueue_script( self::SCRIPT, plugins_url( 'assets/js/admin-export.js', PERFEXPORT_FILE ), array( 'wp-api-fetch', 'wp-a11y', 'wp-i18n' ), PERFEXPORT_VERSION, true );
 		wp_set_script_translations( self::SCRIPT, 'performant-order-export-for-woocommerce' );
 	}
 
 	/**
-	 * The screen.
+	 * Whether the URL asks for the profile editor (`view=profile`), a view of this page (Decision 7).
+	 */
+	public static function is_profile_view(): bool {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only picks which view to show.
+		return isset( $_GET['view'] ) && 'profile' === sanitize_key( wp_unslash( (string) $_GET['view'] ) );
+	}
+
+	/**
+	 * The screen, or the profile editor for `view=profile`.
 	 */
 	public static function render(): void {
 		if ( ! current_user_can( self::capability() ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to export orders.', 'performant-order-export-for-woocommerce' ), 403 );
+		}
+		if ( self::is_profile_view() ) {
+			ProfileEditor::render();
+			return;
 		}
 		$profiles = Profiles::all();
 		$profile  = self::selected( $profiles );
@@ -82,16 +98,13 @@ final class ExportScreen {
 		?>
 		<div class="wrap" id="perfexport-screen">
 			<h1><?php esc_html_e( 'Order Export', 'performant-order-export-for-woocommerce' ); ?></h1>
+			<?php self::saved_notice(); ?>
 			<form id="perfexport-form" method="get" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>">
 				<input type="hidden" name="page" value="<?php echo esc_attr( self::SLUG ); ?>" />
 				<table class="form-table" role="presentation"><tbody>
 					<?php
 					self::profile_row( $profiles, $profile );
-					self::date_row( $filters );
-					self::status_row( $filters['statuses'] );
-					self::currency_row( (string) $filters['currency'] );
-					self::payment_row( (string) $filters['payment_method'] );
-					self::product_row( (int) $filters['product_id'] );
+					self::filter_rows( $filters );
 					?>
 				</tbody></table>
 				<p class="submit">
@@ -107,6 +120,35 @@ final class ExportScreen {
 			<div id="perfexport-result"></div>
 		</div>
 		<?php
+	}
+
+	/**
+	 * "Profile saved." or "Profile deleted." after the editor's redirect (no transient: the URL says it).
+	 */
+	private static function saved_notice(): void {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only picks which notice to show.
+		$notice   = isset( $_GET['perfexport_notice'] ) ? sanitize_key( wp_unslash( (string) $_GET['perfexport_notice'] ) ) : '';
+		$messages = array(
+			'saved'   => __( 'Profile saved.', 'performant-order-export-for-woocommerce' ),
+			'deleted' => __( 'Profile deleted.', 'performant-order-export-for-woocommerce' ),
+		);
+		if ( isset( $messages[ $notice ] ) ) {
+			echo '<div class="notice notice-success"><p>' . esc_html( $messages[ $notice ] ) . '</p></div>';
+		}
+	}
+
+	/**
+	 * The filter rows, shared with the profile editor: date type, From, To, statuses, currency, payment
+	 * method and product.
+	 *
+	 * @param array<string, mixed> $filters The filters, as filters() gives them.
+	 */
+	public static function filter_rows( array $filters ): void {
+		self::date_row( $filters );
+		self::status_row( array_map( 'strval', (array) $filters['statuses'] ) );
+		self::currency_row( (string) $filters['currency'] );
+		self::payment_row( (string) $filters['payment_method'] );
+		self::product_row( (int) $filters['product_id'] );
 	}
 
 	/**
@@ -193,7 +235,16 @@ final class ExportScreen {
 		foreach ( $profiles as $profile ) {
 			$options[ $profile->id() ] = $profile->name();
 		}
-		self::row( __( 'Profile', 'performant-order-export-for-woocommerce' ), 'profile', static fn() => self::select( 'profile', $options, $current->id() ) );
+		$field = static function () use ( $options, $current ): void {
+			self::select( 'profile', $options, $current->id() );
+			$base = array(
+				'page' => self::SLUG,
+				'view' => 'profile',
+			);
+			echo ' <a class="button" id="perfexport-edit-profile" href="' . esc_url( add_query_arg( $base + array( 'profile' => $current->id() ), admin_url( 'admin.php' ) ) ) . '">' . esc_html__( 'Edit profile', 'performant-order-export-for-woocommerce' ) . '</a>';
+			echo ' <a class="button" href="' . esc_url( add_query_arg( $base + array( 'profile' => 'new' ), admin_url( 'admin.php' ) ) ) . '">' . esc_html__( 'New profile', 'performant-order-export-for-woocommerce' ) . '</a>';
+		};
+		self::row( __( 'Profile', 'performant-order-export-for-woocommerce' ), 'profile', $field );
 	}
 
 	/**

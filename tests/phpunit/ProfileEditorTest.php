@@ -1,0 +1,305 @@
+<?php
+/**
+ * The profile editor, its save and its delete.
+ *
+ * @package Performant\OrderExport
+ */
+
+namespace Performant\OrderExport\Tests;
+
+use Performant\OrderExport\Admin\ExportScreen;
+use Performant\OrderExport\Admin\ProfileActions;
+use Performant\OrderExport\Columns;
+use Performant\OrderExport\Profile;
+use Performant\OrderExport\Profiles;
+use RuntimeException;
+use WP_UnitTestCase;
+
+// phpcs:disable WordPress.Security.EscapeOutput -- The tests throw to stop wp_die() and redirects, never to show anything.
+
+/**
+ * Covers Admin\ProfileEditor, Admin\ProfileOptions and Admin\ProfileActions (SPEC F2–F5, Must never 2).
+ */
+class ProfileEditorTest extends WP_UnitTestCase {
+
+	public function set_up() {
+		parent::set_up();
+		add_filter( 'wp_die_handler', array( self::class, 'throw_die' ) );
+		add_filter( 'wp_redirect', array( self::class, 'throw_redirect' ) );
+		$_GET['view'] = 'profile';
+	}
+
+	public function tear_down() {
+		remove_filter( 'wp_die_handler', array( self::class, 'throw_die' ) );
+		remove_filter( 'wp_redirect', array( self::class, 'throw_redirect' ) );
+		delete_option( Profiles::OPTION );
+		unset( $_GET['view'], $_GET['profile'], $_GET['_wpnonce'], $_POST, $_REQUEST['_wpnonce'] );
+		$_POST = array();
+		wp_set_current_user( 0 );
+		parent::tear_down();
+	}
+
+	/**
+	 * Replaces wp_die() with a throw whose code is the HTTP status.
+	 *
+	 * @param callable $default_handler Unused.
+	 */
+	public static function throw_die( $default_handler ): callable {
+		return static function ( $message, $title = '', $args = array() ): void {
+			throw new RuntimeException( (string) $message, (int) ( $args['response'] ?? 500 ) );
+		};
+	}
+
+	/**
+	 * Stops the handler at its redirect, before exit; the message is the URL.
+	 *
+	 * @param string $location The redirect.
+	 * @throws RuntimeException Always.
+	 */
+	public static function throw_redirect( $location ): string {
+		throw new RuntimeException( (string) $location, 302 );
+	}
+
+	private function as_admin(): void {
+		$admin = new \WP_User( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$admin->add_cap( 'manage_woocommerce' );
+		wp_set_current_user( $admin->ID );
+	}
+
+	private function render(): string {
+		ob_start();
+		ExportScreen::render();
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Run a handler and return what stopped it: [ status, message or URL ].
+	 *
+	 * @param callable $handler The handler.
+	 * @return array{0: int, 1: string}
+	 */
+	private function run_handler( callable $handler ): array {
+		try {
+			$handler();
+		} catch ( RuntimeException $e ) {
+			return array( $e->getCode(), $e->getMessage() );
+		}
+		return array( 0, '' );
+	}
+
+	/**
+	 * Post a form to the save handler with a nonce for the current user.
+	 *
+	 * @param array<string, mixed> $form The form fields.
+	 * @param string|null          $nonce The nonce, or null for a valid one.
+	 * @return array{0: int, 1: string}
+	 */
+	private function post_save( array $form, ?string $nonce = null ): array {
+		$_POST                = $form;
+		$_REQUEST['_wpnonce'] = $nonce ?? wp_create_nonce( ProfileActions::SAVE );
+		return $this->run_handler( array( ProfileActions::class, 'handle_save' ) );
+	}
+
+	public function test_render_lists_every_group_with_its_columns_and_marks_personal_ones_only(): void {
+		$this->as_admin();
+		$_GET['profile'] = 'new';
+		$html            = $this->render();
+
+		foreach ( Columns::groups() as $group => $label ) {
+			$this->assertStringContainsString( 'data-group="' . $group . '"><legend><strong>' . esc_html( $label ) . '</strong>', $html );
+		}
+		$this->assertStringContainsString( 'value="tax_rate:all"', $html );
+		foreach ( Columns::all() as $key => $column ) {
+			$found = preg_match( '#value="' . preg_quote( esc_attr( $key ), '#' ) . '"[^>]*/> ' . preg_quote( esc_html( $column->label() ), '#' ) . '( <span class="perfexport-personal">\(Personal data\)</span>)?</label>#', $html, $match );
+			$this->assertSame( 1, $found, $key );
+			$this->assertSame( $column->is_personal(), isset( $match[1] ), $key . ' is marked personal only when it is' );
+		}
+		foreach ( array( 'Order meta key', 'Product attribute', 'Product meta key' ) as $typed ) {
+			$this->assertStringContainsString( '>' . $typed . '</label>', $html );
+		}
+		$this->assertStringContainsString( 'One row per line item', $html );
+		$this->assertStringContainsString( 'Add a BOM (Excel on Windows needs it)', $html );
+	}
+
+	public function test_bookkeeping_lists_its_eleven_columns_in_its_order(): void {
+		$this->as_admin();
+		$_GET['profile'] = 'bookkeeping';
+		$html            = $this->render();
+
+		preg_match_all( '#class="perfexport-key" name="columns\[\d+\]\[key\]" value="([^"]+)"#', $html, $keys );
+		$this->assertSame( Profile::starter()->column_keys(), $keys[1] );
+		$this->assertCount( 11, $keys[1] );
+		$this->assertStringContainsString( 'Save as new profile', $html );
+		$this->assertStringContainsString( 'id="perfexport-delete"', $html );
+	}
+
+	public function test_save_stores_exactly_the_posted_profile(): void {
+		$this->as_admin();
+		[ $status, $url ] = $this->post_save(
+			array(
+				'profile_id' => '',
+				'name'       => 'Per item',
+				'pick'       => array( 'order_number', 'total', 'billing_email' ),
+				'columns'    => array(
+					array(
+						'key'   => 'total',
+						'label' => 'Amount',
+					),
+					array(
+						'key'   => 'order_number',
+						'label' => '',
+					),
+					array(
+						'key'   => 'meta:_my_key',
+						'label' => '',
+					),
+				),
+				'add_attr'   => ' pa_color ',
+				'layout'     => array(
+					'per'              => 'item',
+					'order_columns_on' => 'first',
+				),
+				'file'       => array(
+					'delimiter' => ';',
+					'eol'       => 'crlf',
+					'bom'       => '0',
+				),
+				'statuses'   => array( 'wc-completed' ),
+				'order_ids'  => array( 1, 2 ),
+			)
+		);
+
+		$this->assertSame( 302, $status );
+		$this->assertStringContainsString( 'page=perfexport', $url );
+		$this->assertStringContainsString( 'profile=per-item', $url );
+		$this->assertStringContainsString( 'perfexport_notice=saved', $url );
+		$saved = Profiles::get( 'per-item' );
+		$this->assertNotNull( $saved );
+		$this->assertSame(
+			array(
+				array(
+					'key'   => 'total',
+					'label' => 'Amount',
+				),
+				array(
+					'key'   => 'order_number',
+					'label' => '',
+				),
+				array(
+					'key'   => 'meta:_my_key',
+					'label' => '',
+				),
+				array(
+					'key'   => 'billing_email',
+					'label' => '',
+				),
+				array(
+					'key'   => 'attr:pa_color',
+					'label' => '',
+				),
+			),
+			$saved->columns()
+		);
+		$this->assertSame( 'item', $saved->layout()['per'] );
+		$this->assertSame( 'first', $saved->layout()['order_columns_on'] );
+		$this->assertSame(
+			array(
+				'delimiter' => ';',
+				'bom'       => false,
+				'eol'       => "\r\n",
+			),
+			$saved->file()
+		);
+		$this->assertSame( array( 'statuses' => array( 'wc-completed' ) ), $saved->filters() );
+	}
+
+	public function test_an_unticked_column_is_dropped_from_the_list(): void {
+		$this->as_admin();
+		$this->post_save(
+			array(
+				'name'    => 'Short',
+				'pick'    => array( 'total' ),
+				'columns' => array( array( 'key' => 'order_number' ), array( 'key' => 'total' ) ),
+			)
+		);
+		$this->assertSame( array( 'total' ), Profiles::get( 'short' )->column_keys() );
+	}
+
+	public function test_a_blank_name_stores_nothing_and_the_editor_shows_what_was_typed(): void {
+		$this->as_admin();
+		[ $status, $url ] = $this->post_save(
+			array(
+				'name' => '  ',
+				'pick' => array( 'billing_email' ),
+			)
+		);
+
+		$this->assertSame( 302, $status );
+		$this->assertStringContainsString( 'view=profile', $url );
+		$this->assertFalse( get_option( Profiles::OPTION ) );
+
+		$_GET['profile'] = 'new';
+		$html            = $this->render();
+		$this->assertStringContainsString( 'notice-error', $html );
+		$this->assertStringContainsString( 'Give the profile a name.', $html );
+		$this->assertStringContainsString( 'name="columns[0][key]" value="billing_email"', $html );
+		$this->assertStringNotContainsString( 'notice-error', $this->render(), 'the draft is shown once' );
+	}
+
+	public function test_a_wrong_nonce_and_a_subscriber_get_403(): void {
+		$this->as_admin();
+		$form = array(
+			'name' => 'Nope',
+			'pick' => array( 'total' ),
+		);
+		$this->assertSame( 403, $this->post_save( $form, 'wrong' )[0] );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertSame( 403, $this->post_save( $form )[0] );
+
+		$_GET['profile']      = 'bookkeeping';
+		$_REQUEST['_wpnonce'] = wp_create_nonce( ProfileActions::DELETE . '_bookkeeping' );
+		$this->assertSame( 403, $this->run_handler( array( ProfileActions::class, 'handle_delete' ) )[0] );
+		$this->assertFalse( get_option( Profiles::OPTION ) );
+	}
+
+	public function test_save_as_new_adds_a_copy_and_delete_removes_it_then_bookkeeping_returns(): void {
+		$this->as_admin();
+		Profiles::save( Profile::starter() );
+		$form = array(
+			'profile_id'  => 'bookkeeping',
+			'name'        => 'Bookkeeping',
+			'pick'        => array( 'total' ),
+			'save_as_new' => '1',
+		);
+
+		[ $status, $url ] = $this->post_save( $form );
+		$this->assertSame( 302, $status );
+		$this->assertCount( 2, Profiles::all() );
+		$copy = Profiles::all()[1];
+		$this->assertSame( 'Bookkeeping (2)', $copy->name() );
+		$this->assertStringContainsString( 'profile=' . $copy->id(), $url );
+
+		foreach ( array( $copy->id(), 'bookkeeping' ) as $id ) {
+			$_GET['profile']      = $id;
+			$_REQUEST['_wpnonce'] = wp_create_nonce( ProfileActions::DELETE . '_' . $id );
+			[ $status, $url ]     = $this->run_handler( array( ProfileActions::class, 'handle_delete' ) );
+			$this->assertSame( 302, $status );
+			$this->assertStringContainsString( 'perfexport_notice=deleted', $url );
+		}
+		$this->assertNull( Profiles::get( $copy->id() ) );
+		$this->assertFalse( get_option( Profiles::OPTION ) );
+		$this->assertSame( array( 'bookkeeping' ), array_map( static fn( Profile $p ): string => $p->id(), Profiles::all() ) );
+	}
+
+	public function test_the_export_screen_links_to_the_editor_and_shows_the_saved_notice(): void {
+		$this->as_admin();
+		unset( $_GET['view'] );
+		$_GET['perfexport_notice'] = 'saved';
+		$html                      = $this->render();
+		unset( $_GET['perfexport_notice'] );
+		$this->assertStringContainsString( 'Profile saved.', $html );
+		$this->assertStringContainsString( 'view=profile&#038;profile=bookkeeping', $html );
+		$this->assertStringContainsString( 'view=profile&#038;profile=new', $html );
+	}
+}
