@@ -39,6 +39,10 @@ tests_add_filter(
 	static function () {
 		if ( class_exists( 'WC_Install' ) ) {
 			WC_Install::install();
+			// HPOS on with sync off, as the dev stack and new stores run it: the tests then prove we never read wp_posts.
+			wc_get_container()->get( Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer::class )->create_database_tables();
+			update_option( 'woocommerce_custom_orders_table_enabled', 'yes' );
+			update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'no' );
 			// Headers are already sent in a test run: no session cookie at logout.
 			add_filter( 'woocommerce_set_cookie_enabled', '__return_false' );
 		}
