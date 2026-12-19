@@ -13,3 +13,4 @@ parameters:
 	scanFiles:
 		- vendor/php-stubs/woocommerce-stubs/woocommerce-stubs.php
 		- tests/wp-cli-stubs.php
+		- tests/phpstan-action-scheduler.php

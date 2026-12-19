@@ -393,7 +393,7 @@ final class ExportScreen {
 	 */
 	private static function payment_row( string $selected ): void {
 		$options  = array( '' => __( 'Any payment method', 'performant-order-export-for-woocommerce' ) );
-		$gateways = function_exists( 'WC' ) && WC()->payment_gateways() ? WC()->payment_gateways()->payment_gateways() : array();
+		$gateways = function_exists( 'WC' ) ? WC()->payment_gateways()->payment_gateways() : array();
 		foreach ( $gateways as $id => $gateway ) {
 			$title                   = is_object( $gateway ) && method_exists( $gateway, 'get_method_title' ) ? (string) $gateway->get_method_title() : '';
 			$options[ (string) $id ] = '' !== $title ? wp_strip_all_tags( $title ) : (string) $id;

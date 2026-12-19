@@ -276,6 +276,6 @@ final class Query {
 	 */
 	private static function ids_of( array $args ): array {
 		$ids = wc_get_orders( $args );
-		return array_map( 'intval', is_array( $ids ) ? $ids : array() );
+		return array_map( static fn( $id ): int => (int) $id, is_array( $ids ) ? $ids : array() );
 	}
 }
