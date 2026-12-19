@@ -63,7 +63,11 @@ final class TaxColumns {
 	public static function store_rate_ids(): array {
 		$ids = array();
 		foreach ( array_merge( array( '' ), \WC_Tax::get_tax_class_slugs() ) as $class ) {
-			foreach ( \WC_Tax::get_rates_for_tax_class( $class ) as $rate ) {
+			$rates = \WC_Tax::get_rates_for_tax_class( $class );
+			if ( ! is_iterable( $rates ) ) {
+				continue;
+			}
+			foreach ( $rates as $rate ) {
 				$ids[] = (int) $rate->tax_rate_id;
 			}
 		}
