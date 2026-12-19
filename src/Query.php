@@ -275,7 +275,11 @@ final class Query {
 	 * @return int[]
 	 */
 	private static function ids_of( array $args ): array {
-		/** @var mixed $ids With 'return' => 'ids', wc_get_orders() returns ids, not WC_Order objects. */
+		/**
+		 * With 'return' => 'ids', wc_get_orders() returns ids, not WC_Order objects.
+		 *
+		 * @var mixed $ids
+		 */
 		$ids = wc_get_orders( $args );
 		return is_array( $ids ) ? array_map( 'intval', $ids ) : array();
 	}
