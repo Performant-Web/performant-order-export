@@ -63,7 +63,7 @@ final class ProfileEditor {
 				ProfileOptions::file( $profile->file() );
 				echo '<h2>' . esc_html__( 'Saved filters', 'performant-order-export-for-woocommerce' ) . '</h2>';
 				echo '<table class="form-table" role="presentation"><tbody>';
-				ExportScreen::filter_rows( self::filters( $profile ) );
+				FilterRows::render( self::filters( $profile ) );
 				echo '</tbody></table>';
 				?>
 				<p class="submit">

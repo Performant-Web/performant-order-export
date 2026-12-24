@@ -22,6 +22,29 @@ final class History {
 	public const MAX = 10;
 
 	/**
+	 * Add a finished job (SPEC F6). The size is what the download sends, without the stub.
+	 *
+	 * @param array<string, mixed> $state The job state.
+	 */
+	public static function record_job( array $state ): void {
+		$path  = Files::path_for( (string) $state['file_id'] );
+		$bytes = null !== $path && is_file( $path ) ? (int) filesize( $path ) - strlen( Files::STUB ) : 0;
+		self::record(
+			array(
+				'file_id'      => $state['file_id'],
+				'profile_id'   => $state['profile']['id'] ?? '',
+				'profile_name' => $state['profile']['name'] ?? '',
+				'started'      => $state['started'],
+				'finished'     => $state['finished'],
+				'orders'       => $state['written'],
+				'rows'         => $state['rows'],
+				'bytes'        => max( 0, $bytes ),
+				'user_id'      => $state['user_id'],
+			)
+		);
+	}
+
+	/**
 	 * Add a finished export; the oldest beyond MAX is dropped and its file deleted.
 	 *
 	 * @param array<string, mixed> $entry file_id, profile_id, profile_name, started, finished, orders, rows, bytes, user_id.

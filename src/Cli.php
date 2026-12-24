@@ -209,13 +209,13 @@ final class Cli {
 	 * @param int                  $total  Orders the filters select.
 	 */
 	private static function write_pages( CsvWriter $writer, $handle, array &$state, int $total ): void {
-		/** This filter is documented in src/ExportJob.php. */
+		/** This filter is documented in src/BatchWriter.php. */
 		$size     = max( 1, (int) apply_filters( 'perfexport_batch_size', 200 ) );
 		$progress = stream_isatty( STDOUT ) ? \WP_CLI\Utils\make_progress_bar( __( 'Exporting orders', 'performant-order-export-for-woocommerce' ), $total ) : null;
 		do {
 			$ids = Query::page( $state['filters'], (int) $state['last_id'], $size, (int) $state['read'] );
 			foreach ( $ids as $order_id ) {
-				ExportJob::write_order( $writer, $handle, $order_id, $state );
+				BatchWriter::write_order( $writer, $handle, $order_id, $state );
 				if ( $progress ) {
 					$progress->tick();
 				}
