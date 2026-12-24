@@ -93,7 +93,10 @@
 				tr.insertCell().textContent = cell;
 			}
 		}
-		return el;
+		const wrap = document.createElement( 'div' );
+		wrap.className = 'perfexport-scroll';
+		wrap.appendChild( el );
+		return wrap;
 	}
 
 	function preview() {

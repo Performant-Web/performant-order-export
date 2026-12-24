@@ -62,6 +62,7 @@ final class ExportScreen {
 		if ( '' === self::$hook || $hook_suffix !== self::$hook ) {
 			return;
 		}
+		wp_enqueue_style( 'perfexport-admin', plugins_url( 'assets/css/admin.css', PERFEXPORT_FILE ), array(), PERFEXPORT_VERSION );
 		if ( wp_script_is( 'wc-enhanced-select', 'registered' ) ) {
 			wp_enqueue_script( 'wc-enhanced-select' );
 			wp_enqueue_style( 'woocommerce_admin_styles' );
@@ -113,7 +114,7 @@ final class ExportScreen {
 		$filters  = self::filters( $profile );
 		$ticked   = self::ticked();
 		?>
-		<div class="wrap" id="perfexport-screen">
+		<div class="wrap perfexport-wrap" id="perfexport-screen">
 			<h1><?php esc_html_e( 'Order Export', 'performant-order-export-for-woocommerce' ); ?></h1>
 			<?php
 			self::saved_notice();

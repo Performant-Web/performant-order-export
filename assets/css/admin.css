@@ -1,0 +1,28 @@
+/* Narrow screens: tables scroll inside the page, never the page itself (issue #78). */
+.perfexport-scroll {
+	overflow-x: auto;
+	max-width: 100%;
+}
+
+@media screen and (max-width: 782px) {
+	.perfexport-wrap .form-table,
+	.perfexport-wrap .form-table tbody,
+	.perfexport-wrap .form-table tr,
+	.perfexport-wrap .form-table th,
+	.perfexport-wrap .form-table td {
+		display: block;
+		width: auto;
+		box-sizing: border-box;
+	}
+
+	.perfexport-wrap .form-table td input[type="text"],
+	.perfexport-wrap .form-table td input[type="search"],
+	.perfexport-wrap .form-table td select {
+		max-width: 100%;
+	}
+}
+
+/* Select2 (the product search) sets an inline pixel width. */
+.perfexport-wrap .select2-container {
+	max-width: 100% !important;
+}
