@@ -38,7 +38,7 @@ final class ProfileEditor {
 		$saved   = '' !== $profile->id() && null !== Profiles::get( $profile->id() );
 		$title   = $saved ? __( 'Edit profile', 'performant-order-export-for-woocommerce' ) : __( 'New profile', 'performant-order-export-for-woocommerce' );
 		?>
-		<div class="wrap" id="perfexport-profile-editor">
+		<div class="wrap perfexport-wrap" id="perfexport-profile-editor">
 			<h1><?php echo esc_html( $title ); ?></h1>
 			<?php
 			if ( null !== $draft ) {

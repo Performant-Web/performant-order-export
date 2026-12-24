@@ -76,7 +76,7 @@ final class PastExports {
 			return;
 		}
 		$names = self::user_names( array_column( $entries, 'user_id' ) );
-		echo '<table class="widefat striped"><thead><tr>';
+		echo '<div class="perfexport-scroll"><table class="widefat striped"><thead><tr>';
 		$headings = array( __( 'When', 'performant-order-export-for-woocommerce' ), __( 'Profile', 'performant-order-export-for-woocommerce' ), __( 'Orders', 'performant-order-export-for-woocommerce' ), __( 'Rows', 'performant-order-export-for-woocommerce' ), __( 'Size', 'performant-order-export-for-woocommerce' ), __( 'Who', 'performant-order-export-for-woocommerce' ), __( 'Expires', 'performant-order-export-for-woocommerce' ), __( 'Actions', 'performant-order-export-for-woocommerce' ) );
 		foreach ( $headings as $heading ) {
 			echo '<th scope="col">' . esc_html( $heading ) . '</th>';
@@ -85,7 +85,7 @@ final class PastExports {
 		foreach ( $entries as $entry ) {
 			self::row( $entry, $names[ $entry['user_id'] ] ?? __( 'Deleted user', 'performant-order-export-for-woocommerce' ) );
 		}
-		echo '</tbody></table></div>';
+		echo '</tbody></table></div></div>';
 	}
 
 	/**
