@@ -48,6 +48,29 @@ Other flows: F5 file options (`CsvWriterTest`, `RowsTest` decimal and date tests
 
 Multisite: deactivation and uninstall loop over every site with `switch_to_blog` and honour each site's "Keep data" (`LifecycleTest::test_uninstall_on_multisite_follows_each_sites_choice`). Each site's profiles, history and exports folder are its own. Route and form refusals: `tests/e2e/org/security.spec.ts`, `ExportRestTest::test_a_subscriber_is_refused_on_every_route`, `ProfileEditorTest::test_a_wrong_nonce_and_a_subscriber_get_403`, `LifecycleTest::test_the_keep_data_handler_refuses_a_bad_nonce_and_a_user_without_the_capability`.
 
+## Used by hand
+
+2026-12-24, on the dev stack (WordPress 7.2, WooCommerce 11.4.1, HPOS), in Chrome driven through devtools, logged in as admin. I created 12 completed or processing orders (two payment methods, one to four units each, billing names starting with `=` to try the formula guard) and used the plugin as a store owner would. Screens were looked at at 1280 px and at 390 px. No Playwright script was kept.
+
+| Flow | 1280 px | 390 px |
+| --- | --- | --- |
+| Activate | Active at the start; the "Order Export" item sits under WooCommerce. Page loads in about 0.1 s with 85 to 92 queries (Query Monitor, includes WooCommerce admin). | Same screen. |
+| Export screen, filters | Clean, labels aligned, nothing cut off. | Fields stack in one column and are readable. The page scrolls sideways (see below). |
+| Preview (first 5 rows) | Table of 5 rows in id order appears under the buttons, no layout jump. | Not looked at separately; the table is 11 columns wide, so it will overflow the same way. |
+| Export (12 orders) | Buttons and filters grey out, a progress bar reads "0 of 12 orders written" with a Cancel button, then "Done: 12 orders, 12 rows." and the file appears in Past exports with Download and Delete. The CSV on disk has the `.csv.php` exit stub, the BOM, the chosen columns and 12 rows. A second export of 3 orders finished within 15 s. | Past exports table is wider than the screen (see below). |
+| Orders list bulk action | "Export with Order Export" on 3 ticked orders opened the screen with "Exporting the 3 orders you ticked" and exported exactly 3. | Not repeated. |
+| Profile editor | Edited Bookkeeping (added Item name), saved, got "Profile saved." | Columns wrap into a readable checkbox grid; 21 px sideways scroll. |
+| Deactivate | Deactivated with WP-CLI; the plugin's options stay, as designed. | n/a |
+| Uninstall | See "Not checked". | n/a |
+
+Seen and not fixed:
+
+- **Narrow screens scroll sideways.** At 390 px the page is 587 px wide because of the Past exports table (and the Preview table would do the same); the filter and profile tables are 20 px too wide. Nothing is lost, but the user has to pan. Filed as its own issue, since the fix is a wrapper and CSS the plugin does not have yet.
+- **First export on a fresh site sat at "0 of 12 orders written" for about a minute** until Action Scheduler's first async run (the dev site had just installed WooCommerce, whose own queue was busy and held the runner lock). Later exports finished in seconds. A store with a working queue will not see this; a store with a broken queue gets a progress bar that never moves, with no message saying why. Worth a look when the job-lost handling is next touched; not filed.
+- Reloading the page during a running export shows the filters reset to their defaults (dates of the previous month) while the job runs with the dates chosen. Harmless, slightly confusing.
+- The Product filter stays enabled while the others grey out during an export.
+- One console error on every admin page, `ERR_NAME_NOT_RESOLVED`: a WordPress or WooCommerce asset that needs the internet, which the sandbox lacks. Not from this plugin.
+
 ## Found
 
 - **Nothing that needed a fix in this PR.**
@@ -56,7 +79,8 @@ Multisite: deactivation and uninstall loop over every site with `switch_to_blog`
 
 ## Not checked
 
-- Not run on the dev site in a browser: the full manual walk (activate, each flow, deactivate, uninstall) and loading behaviour. The dev site has no orders, so only the empty-store CLI export was run by hand. The browser flows are covered by the Playwright specs listed above.
+- Uninstall was not completed by hand: after deactivating, `wp plugin uninstall` did not return in the sandbox and the tool call was cut off after 30 minutes, so the result (options and the exports folder removed) was not seen. Uninstall is covered by `LifecycleTest` and `tests/e2e/org/lifecycle.spec.ts`. Deactivation was done by hand.
+- Not looked at by hand: the Preview table, the bulk action and the Past exports Delete and Download buttons at 390 px; Download in the browser (the file on disk was read instead); Cancel; the Copy diagnostics screen; any export bigger than 12 orders; a store with refunds, taxes or several currencies.
 - Never change an order (§5.6) is shown by reading, not by a test.
 - WordPress and WooCommerce version matrix, HPOS on and off in CI beyond what `bin/check --gate` runs, and the large fixture at store scale.
 - Translation files, accessibility and visual design.
