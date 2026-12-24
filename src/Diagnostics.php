@@ -94,9 +94,9 @@ final class Diagnostics {
 		foreach ( $profiles as $i => $profile ) {
 			$facts[] = array( 'Profile ' . ( $i + 1 ), self::profile( $profile ) );
 		}
-		/** This filter is documented in src/ExportJob.php */
+		/** This filter is documented in src/BatchWriter.php */
 		$facts[] = array( 'perfexport_batch_size', (string) max( 1, (int) apply_filters( 'perfexport_batch_size', 200 ) ) );
-		/** This filter is documented in src/ExportJob.php */
+		/** This filter is documented in src/BatchWriter.php */
 		$facts[] = array( 'perfexport_batch_seconds', (string) max( 0, (int) apply_filters( 'perfexport_batch_seconds', 20 ) ) );
 		/** This filter is documented in src/Admin/ExportScreen.php */
 		$facts[] = array( 'perfexport_capability', (string) apply_filters( 'perfexport_capability', 'manage_woocommerce' ) );
