@@ -74,6 +74,16 @@ test.describe( 'Export now', () => {
 		} ).toPass( { timeout: 60000 } );
 		await expect( page.locator( '#perfexport-message' ) ).toContainText( 'Done: 3 orders, 3 rows.' );
 
+		// The Past exports section is swapped in after Done (refreshHistory()), newest first, while the
+		// Done notice and its Download button stay.
+		const newest = page.locator( '#perfexport-history tbody tr' ).first();
+		await expect( newest ).toContainText( /Expires in/ );
+		await expect( newest.locator( 'td' ).nth( 2 ) ).toHaveText( '3' );
+		await expect( newest.locator( 'td' ).nth( 3 ) ).toHaveText( '3' );
+		await expect( newest.getByRole( 'link', { name: 'Download' } ) ).toBeVisible();
+		await expect( page.locator( '#perfexport-message' ) ).toContainText( 'Done: 3 orders, 3 rows.' );
+		await expect( download ).toBeVisible();
+
 		const response = await page.request.get( ( await download.getAttribute( 'href' ) ) ?? '' );
 		expect( response.status() ).toBe( 200 );
 		const [ header, ...rows ] = parseCsv( await response.text() );

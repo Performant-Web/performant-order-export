@@ -237,8 +237,9 @@ class ExportScreenTest extends WP_UnitTestCase {
 		$me      = get_current_user_id();
 		$gone_id = self::factory()->user->create();
 		wp_delete_user( $gone_id );
-		$fresh  = $this->past( time() - 3600, 'Fresh profile', HOUR_IN_SECONDS, $me );
+		// Recorded oldest first, so the list is newest first only because History sorts it.
 		$pruned = $this->past( time() - 7200, 'Pruned profile', null, $gone_id );
+		$fresh  = $this->past( time() - 3600, 'Fresh profile', HOUR_IN_SECONDS, $me );
 		$html   = $this->render();
 
 		$this->assertStringContainsString( '<h2>Past exports</h2>', $html );
