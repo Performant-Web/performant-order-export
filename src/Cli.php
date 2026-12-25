@@ -55,6 +55,11 @@ final class Cli {
 		}
 
 		$state = self::write( $profile, $filters, self::open( $path ), $path, $total );
+		if ( 0 === (int) $state['written'] ) {
+			// An export with no orders is no file: the owner's filters matched nothing (SPEC §12 F9).
+			wp_delete_file( $path );
+			WP_CLI::error( __( 'No orders match.', 'performant-order-export-for-woocommerce' ) );
+		}
 
 		WP_CLI::success(
 			sprintf(

@@ -293,11 +293,148 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertFileDoesNotExist( $this->path );
 	}
 
-	public function test_zero_orders_writes_only_the_header(): void {
-		$this->export( array( 'profile' => 'Bookkeeping' ) );
+	/**
+	 * One completed order with this product, a shipping line per method id and a coupon per code.
+	 *
+	 * @param string[] $coupons Coupon codes.
+	 * @param string[] $methods Shipping method ids.
+	 * @return int The order id.
+	 */
+	private function order_with( array $coupons, array $methods ): int {
+		$product = new \WC_Product_Simple();
+		$product->set_name( 'Mug' );
+		$product->set_regular_price( '10' );
+		$product->save();
+		$order = wc_create_order();
+		$order->add_product( $product, 1 );
+		foreach ( $methods as $method ) {
+			$line = new \WC_Order_Item_Shipping();
+			$line->set_method_id( $method );
+			$line->set_total( '1' );
+			$order->add_item( $line );
+		}
+		foreach ( $coupons as $code ) {
+			$coupon = new \WC_Order_Item_Coupon();
+			$coupon->set_code( $code );
+			$order->add_item( $coupon );
+		}
+		$order->calculate_totals( false );
+		$order->set_status( 'completed' );
+		$order->save();
+		return $order->get_id();
+	}
 
-		$this->assertSame( $this->expected( Profile::starter(), array() ), $this->records() );
-		$this->assertStringStartsWith( 'Wrote 0 orders (0 rows)', WP_CLI::$successes[0] );
+	/**
+	 * Save a profile with these filters; its columns are the order number only.
+	 *
+	 * @param string               $name    The profile name.
+	 * @param array<string, mixed> $filters The filters.
+	 */
+	private function save_profile( string $name, array $filters ): void {
+		Profiles::save(
+			Profile::from_array(
+				array(
+					'name'    => $name,
+					'columns' => array( 'order_number' ),
+					'filters' => $filters,
+					'file'    => array( 'bom' => false ),
+				)
+			)
+		);
+	}
+
+	/**
+	 * The order numbers of these ids, in the order given.
+	 *
+	 * @param int[] $ids The order ids.
+	 * @return string[]
+	 */
+	private function numbers( array $ids ): array {
+		return array_map( static fn( int $id ): string => wc_get_order( $id )->get_order_number(), $ids );
+	}
+
+	/**
+	 * The order number written for each order, header skipped.
+	 *
+	 * @return string[]
+	 */
+	private function written_numbers(): array {
+		return array_column( array_slice( $this->records(), 1 ), 0 );
+	}
+
+	public function test_the_profiles_coupon_filter_writes_only_those_orders(): void {
+		$spring = $this->order_with( array( 'spring' ), array() );
+		$this->order_with( array( 'vip' ), array() );
+		$both = $this->order_with( array( 'vip', 'spring' ), array() );
+		$this->order_with( array(), array() );
+		$this->save_profile( 'Spring', array( 'coupons' => 'spring' ) );
+
+		$this->export( array( 'profile' => 'spring' ) );
+
+		$this->assertSame( $this->numbers( array( $spring, $both ) ), $this->written_numbers() );
+		$this->assertStringContainsString( 'Wrote 2 orders', WP_CLI::$successes[0] );
+	}
+
+	public function test_the_profiles_shipping_method_filter_writes_only_those_orders(): void {
+		$flat   = $this->order_with( array(), array( 'flat_rate' ) );
+		$pickup = $this->order_with( array(), array( 'local_pickup' ) );
+		$both   = $this->order_with( array(), array( 'local_pickup', 'flat_rate' ) );
+		$this->save_profile( 'Flat', array( 'shipping_methods' => array( 'flat_rate' ) ) );
+
+		$this->export( array( 'profile' => 'flat' ) );
+
+		$this->assertSame( $this->numbers( array( $flat, $both ) ), $this->written_numbers() );
+		$this->assertNotContains( wc_get_order( $pickup )->get_order_number(), $this->written_numbers() );
+	}
+
+	public function test_a_coupon_and_a_shipping_method_in_the_profile_both_apply(): void {
+		$match = $this->order_with( array( 'spring' ), array( 'flat_rate' ) );
+		$this->order_with( array( 'spring' ), array( 'local_pickup' ) );
+		$this->order_with( array( 'vip' ), array( 'flat_rate' ) );
+		$this->save_profile(
+			'Spring flat',
+			array(
+				'coupons'          => 'spring',
+				'shipping_methods' => array( 'flat_rate' ),
+			)
+		);
+
+		$this->export( array( 'profile' => 'Spring flat' ) );
+
+		$this->assertSame( $this->numbers( array( $match ) ), $this->written_numbers() );
+	}
+
+	public function test_status_on_the_command_line_combines_with_the_profiles_coupon_by_and(): void {
+		$completed  = $this->order_with( array( 'spring' ), array() );
+		$processing = wc_get_order( $this->order_with( array( 'spring' ), array() ) );
+		$processing->set_status( 'processing' );
+		$processing->save();
+		$this->order_with( array( 'vip' ), array() );
+		$this->save_profile( 'Spring', array( 'coupons' => 'spring' ) );
+
+		$this->export(
+			array(
+				'profile' => 'spring',
+				'status'  => 'completed',
+			)
+		);
+
+		$this->assertSame( $this->numbers( array( $completed ) ), $this->written_numbers() );
+	}
+
+	public function test_a_profile_that_matches_no_order_is_an_error_and_writes_no_file(): void {
+		$this->order_with( array( 'spring' ), array() );
+		$this->save_profile( 'Nobody', array( 'coupons' => 'nobody-used-this' ) );
+
+		$this->assertStringContainsString( 'No orders match.', $this->export_error( array( 'profile' => 'nobody' ) ) );
+		$this->assertFileDoesNotExist( $this->path );
+		$this->assertSame( array(), WP_CLI::$successes );
+	}
+
+	public function test_zero_orders_is_an_error_and_writes_no_file(): void {
+		$this->assertStringContainsString( 'No orders match.', $this->export_error( array( 'profile' => 'Bookkeeping' ) ) );
+		$this->assertFileDoesNotExist( $this->path );
+		$this->assertSame( array(), WP_CLI::$successes );
 	}
 
 	public function test_pages_of_the_batch_size_write_each_order_once(): void {
