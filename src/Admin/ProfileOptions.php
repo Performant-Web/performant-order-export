@@ -23,8 +23,9 @@ final class ProfileOptions {
 			'per'              => array(
 				__( 'Rows', 'performant-order-export-for-woocommerce' ),
 				array(
-					'order' => __( 'One row per order', 'performant-order-export-for-woocommerce' ),
-					'item'  => __( 'One row per line item', 'performant-order-export-for-woocommerce' ),
+					'order'   => __( 'One row per order', 'performant-order-export-for-woocommerce' ),
+					'item'    => __( 'One row per line item', 'performant-order-export-for-woocommerce' ),
+					'summary' => __( 'Summary by product', 'performant-order-export-for-woocommerce' ),
 				),
 			),
 			'order_columns_on' => array(
@@ -57,8 +58,11 @@ final class ProfileOptions {
 			),
 		);
 		echo '<table class="form-table" role="presentation"><tbody>';
+		$summary = 'summary' === ( $layout['per'] ?? '' );
 		foreach ( $groups as $name => $group ) {
-			self::radios( 'layout[' . $name . ']', $group[0], $group[1], (string) ( $layout[ $name ] ?? '' ), 'perfexport-layout-' . $name );
+			// A summary has fixed rows, so the per-item and refund choices don't apply (SPEC F10).
+			$hidden = $summary && in_array( $name, array( 'order_columns_on', 'refunds' ), true );
+			self::radios( 'layout[' . $name . ']', $group[0], $group[1], (string) ( $layout[ $name ] ?? '' ), 'perfexport-layout-' . $name, $hidden );
 		}
 		echo '</tbody></table>';
 	}
@@ -133,9 +137,10 @@ final class ProfileOptions {
 	 * @param array<string, string> $options  Value → label.
 	 * @param string                $selected The checked value.
 	 * @param string                $id       The row's id.
+	 * @param bool                  $hidden   Whether the row starts hidden.
 	 */
-	private static function radios( string $name, string $legend, array $options, string $selected, string $id ): void {
-		echo '<tr id="' . esc_attr( $id ) . '"><th scope="row">' . esc_html( $legend ) . '</th><td><fieldset><legend class="screen-reader-text">' . esc_html( $legend ) . '</legend>';
+	private static function radios( string $name, string $legend, array $options, string $selected, string $id, bool $hidden = false ): void {
+		echo '<tr id="' . esc_attr( $id ) . '"' . ( $hidden ? ' hidden' : '' ) . '><th scope="row">' . esc_html( $legend ) . '</th><td><fieldset><legend class="screen-reader-text">' . esc_html( $legend ) . '</legend>';
 		foreach ( $options as $value => $label ) {
 			echo '<label style="margin-right:1.5em"><input type="radio" name="' . esc_attr( $name ) . '" value="' . esc_attr( (string) $value ) . '"' . checked( (string) $value, $selected, false ) . ' /> ' . esc_html( $label ) . '</label> ';
 		}

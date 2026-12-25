@@ -121,6 +121,34 @@ class ProfileEditorTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Add a BOM (Excel on Windows needs it)', $html );
 	}
 
+	public function test_summary_layout_offers_fixed_columns_and_keeps_the_saved_ones(): void {
+		$this->as_admin();
+		Profiles::save(
+			Profile::from_array(
+				array(
+					'name'    => 'Sums',
+					'columns' => array( 'order_number', 'billing_email' ),
+					'layout'  => array( 'per' => 'summary' ),
+				)
+			)
+		);
+		$_GET['profile'] = 'sums';
+		$html            = $this->render();
+		$this->assertStringContainsString( 'Summary by product', $html );
+		$this->assertMatchesRegularExpression( '#<input type="radio" name="layout\[per\]" value="summary" checked#', $html );
+		$this->assertStringContainsString( '<div id="perfexport-columns-section" hidden>', $html );
+		$this->assertMatchesRegularExpression( '#<tr id="perfexport-layout-refunds" hidden>#', $html );
+		$this->assertStringContainsString( '<p id="perfexport-summary-note">Summary by product has fixed columns: Product ID, Product, Currency, Quantity sold, Line total, Line tax, Refunded quantity, Refunded amount.</p>', $html );
+
+		$this->assertSame( array( 'order_number', 'billing_email' ), Profiles::get( 'sums' )->column_keys() );
+		$profile = Profiles::get( 'sums' )->to_array();
+		Profiles::save( Profile::from_array( array( 'layout' => array( 'per' => 'order' ) ) + $profile ) );
+		$html = $this->render();
+		$this->assertStringContainsString( '<div id="perfexport-columns-section">', $html );
+		$this->assertStringContainsString( '<p id="perfexport-summary-note" hidden>', $html );
+		$this->assertMatchesRegularExpression( '#value="billing_email"[^>]* checked#', $html );
+	}
+
 	public function test_bookkeeping_lists_its_eleven_columns_in_its_order(): void {
 		$this->as_admin();
 		$_GET['profile'] = 'bookkeeping';

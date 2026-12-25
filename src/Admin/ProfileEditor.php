@@ -11,6 +11,7 @@ use Performant\OrderExport\Columns;
 use Performant\OrderExport\Columns\TaxColumns;
 use Performant\OrderExport\Profile;
 use Performant\OrderExport\Profiles;
+use Performant\OrderExport\Summary;
 
 /**
  * Create, edit, duplicate and delete a profile: its columns (picked, ordered and renamed), layout, file
@@ -55,8 +56,13 @@ final class ProfileEditor {
 				</tbody></table>
 				<h2><?php esc_html_e( 'Columns', 'performant-order-export-for-woocommerce' ); ?></h2>
 				<?php
+				$summary = 'summary' === ( $profile->layout()['per'] ?? '' );
+				echo '<p id="perfexport-summary-note"' . ( $summary ? '' : ' hidden' ) . '>' . esc_html( self::fixed_columns_line() ) . '</p>';
+				// Hidden, not removed, for a summary: the saved columns come back when the layout changes.
+				echo '<div id="perfexport-columns-section"' . ( $summary ? ' hidden' : '' ) . '>';
 				self::picker( $profile );
 				self::chosen( $profile );
+				echo '</div>';
 				echo '<h2>' . esc_html__( 'Layout', 'performant-order-export-for-woocommerce' ) . '</h2>';
 				ProfileOptions::layout( $profile->layout() );
 				echo '<h2>' . esc_html__( 'File', 'performant-order-export-for-woocommerce' ) . '</h2>';
@@ -77,6 +83,14 @@ final class ProfileEditor {
 			</form>
 		</div>
 		<?php
+	}
+
+	/**
+	 * What the Summary by product layout writes, in words.
+	 */
+	private static function fixed_columns_line(): string {
+		/* translators: %s: the summary's column names, comma separated. */
+		return sprintf( __( 'Summary by product has fixed columns: %s.', 'performant-order-export-for-woocommerce' ), implode( ', ', Summary::header() ) );
 	}
 
 	/**
