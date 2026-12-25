@@ -77,6 +77,17 @@ class FilesTest extends WP_UnitTestCase {
 		$this->assertFalse( Files::is_protected() );
 	}
 
+	public function test_the_totals_working_file_is_named_after_the_export_file_and_pruned() {
+		$id     = Files::new_id();
+		$totals = Files::totals_id( $id );
+		$this->assertMatchesRegularExpression( '/^export-\d{4}-\d{2}-\d{2}-[0-9a-f]{32}\.totals\.php$/', (string) $totals );
+		$this->assertNotNull( Files::path_for( (string) $totals ) );
+		$this->assertNull( Files::totals_id( 'nope.csv.php' ) );
+		$path = $this->touch_file( (string) $totals, time() - 2 * DAY_IN_SECONDS );
+		$this->assertSame( 1, Files::prune() );
+		$this->assertFileDoesNotExist( $path );
+	}
+
 	public function test_names_are_random_and_match_the_pattern() {
 		$first  = Files::new_id();
 		$second = Files::new_id();
