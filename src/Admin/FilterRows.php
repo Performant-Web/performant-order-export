@@ -15,7 +15,7 @@ final class FilterRows {
 
 	/**
 	 * The filter rows, shared by the export screen and the profile editor: date type, From, To, statuses, currency, payment
-	 * method and product.
+	 * method, product, coupon codes and shipping methods.
 	 *
 	 * @param array<string, mixed> $filters The filters, as ExportScreen::filters() gives them.
 	 */
@@ -25,6 +25,8 @@ final class FilterRows {
 		self::currency_row( (string) $filters['currency'] );
 		self::payment_row( (string) $filters['payment_method'] );
 		self::product_row( (int) $filters['product_id'] );
+		self::coupons_row( (string) ( $filters['coupons'] ?? '' ) );
+		self::shipping_row( array_map( 'strval', (array) ( $filters['shipping_methods'] ?? array() ) ) );
 	}
 
 	/**
@@ -146,5 +148,46 @@ final class FilterRows {
 			echo '</select>';
 		};
 		self::row( __( 'Product', 'performant-order-export-for-woocommerce' ), 'product_id', $field );
+	}
+
+	/**
+	 * Coupon codes, typed and comma-separated; never listed, so it costs no query.
+	 *
+	 * @param string $codes The saved codes, joined.
+	 */
+	private static function coupons_row( string $codes ): void {
+		$field = static function () use ( $codes ): void {
+			echo '<input type="text" class="regular-text" id="coupons" name="coupons" value="' . esc_attr( $codes ) . '" aria-describedby="coupons-description" />';
+			echo '<p class="description" id="coupons-description">' . esc_html__( 'Orders that used any of these codes, separated by commas.', 'performant-order-export-for-woocommerce' ) . '</p>';
+		};
+		self::row( __( 'Coupon codes', 'performant-order-export-for-woocommerce' ), 'coupons', $field );
+	}
+
+	/**
+	 * A checkbox per registered shipping method, then any saved one WooCommerce no longer registers.
+	 *
+	 * @param string[] $checked The saved method ids.
+	 */
+	private static function shipping_row( array $checked ): void {
+		$methods = function_exists( 'WC' ) ? WC()->shipping()->get_shipping_methods() : array();
+		$field   = static function () use ( $checked, $methods ): void {
+			echo '<fieldset><legend class="screen-reader-text">' . esc_html__( 'Shipping methods', 'performant-order-export-for-woocommerce' ) . '</legend>';
+			$labels = array();
+			foreach ( $methods as $id => $method ) {
+				$title                  = (string) $method->get_method_title();
+				$labels[ (string) $id ] = '' !== $title ? wp_strip_all_tags( $title ) : (string) $id;
+			}
+			foreach ( $checked as $id ) {
+				if ( ! isset( $labels[ $id ] ) ) {
+					/* translators: %s: a shipping method id WooCommerce no longer registers. */
+					$labels[ $id ] = sprintf( __( '%s (unavailable)', 'performant-order-export-for-woocommerce' ), $id );
+				}
+			}
+			foreach ( $labels as $id => $label ) {
+				echo '<label style="margin-right:1em"><input type="checkbox" name="shipping_methods[]" value="' . esc_attr( (string) $id ) . '"' . checked( in_array( (string) $id, $checked, true ), true, false ) . ' /> ' . esc_html( $label ) . '</label> ';
+			}
+			echo '</fieldset>';
+		};
+		self::row( __( 'Shipping methods', 'performant-order-export-for-woocommerce' ), '', $field );
 	}
 }

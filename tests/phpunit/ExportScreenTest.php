@@ -130,6 +130,46 @@ class ExportScreenTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'woocommerce_json_search_products_and_variations', $html );
 	}
 
+	public function test_render_shows_the_saved_coupons_and_a_checkbox_per_shipping_method(): void {
+		$this->as_admin();
+		Profiles::save(
+			Profile::from_array(
+				array(
+					'name'    => 'Shipping',
+					'columns' => array( 'order_number' ),
+					'filters' => array(
+						'coupons'          => 'SPRING, summer',
+						'shipping_methods' => array( 'flat_rate', 'gone_method' ),
+					),
+				)
+			)
+		);
+		$_GET['profile'] = 'shipping';
+		$html            = $this->render();
+
+		$this->assertStringContainsString( 'id="coupons" name="coupons" value="spring, summer"', $html );
+		$this->assertStringContainsString( 'Orders that used any of these codes, separated by commas.', $html );
+		$this->assertMatchesRegularExpression( '#name="shipping_methods\[\]" value="flat_rate" checked=\'checked\'#', $html );
+		$this->assertMatchesRegularExpression( '#name="shipping_methods\[\]" value="free_shipping"(?! checked)#', $html );
+		$this->assertMatchesRegularExpression( '#value="gone_method" checked=\'checked\' /> gone_method \(unavailable\)#', $html );
+	}
+
+	public function test_the_filter_rows_add_no_queries_over_the_old_ones(): void {
+		$filters = ExportScreen::filters( Profile::starter() );
+		global $wpdb;
+		$count = function ( array $f ) use ( $wpdb ): int {
+			$before = $wpdb->num_queries;
+			ob_start();
+			\Performant\OrderExport\Admin\FilterRows::render( $f );
+			ob_end_clean();
+			return $wpdb->num_queries - $before;
+		};
+		$count( $filters ); // Warm caches.
+		$without = $filters;
+		unset( $without['coupons'], $without['shipping_methods'] );
+		$this->assertLessThanOrEqual( $count( $without ), $count( $filters ) );
+	}
+
 	public function test_profile_in_the_url_shows_its_saved_filters_and_an_unknown_one_the_first(): void {
 		$this->as_admin();
 		Profiles::save( Profile::starter() );

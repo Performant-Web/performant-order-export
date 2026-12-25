@@ -133,6 +133,29 @@ class ProfileEditorTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'id="perfexport-delete"', $html );
 	}
 
+	public function test_coupons_and_shipping_methods_are_saved_and_shown_again(): void {
+		$this->as_admin();
+		[ $status ] = $this->post_save(
+			array(
+				'profile_id'       => '',
+				'name'             => 'Filtered',
+				'pick'             => array( 'order_number' ),
+				'coupons'          => 'SPRING, summer',
+				'shipping_methods' => array( 'flat_rate', 'free_shipping' ),
+			)
+		);
+		$this->assertSame( 302, $status );
+		$filters = Profiles::get( 'filtered' )->filters();
+		$this->assertSame( array( 'spring', 'summer' ), $filters['coupons'] );
+		$this->assertSame( array( 'flat_rate', 'free_shipping' ), $filters['shipping_methods'] );
+
+		$_GET['profile'] = 'filtered';
+		$html            = $this->render();
+		$this->assertStringContainsString( 'name="coupons" value="spring, summer"', $html );
+		$this->assertMatchesRegularExpression( '#value="flat_rate" checked=\'checked\'#', $html );
+		$this->assertMatchesRegularExpression( '#value="free_shipping" checked=\'checked\'#', $html );
+	}
+
 	public function test_save_stores_exactly_the_posted_profile(): void {
 		$this->as_admin();
 		[ $status, $url ] = $this->post_save(

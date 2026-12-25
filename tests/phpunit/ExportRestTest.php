@@ -220,7 +220,12 @@ class ExportRestTest extends WP_UnitTestCase {
 			array( 'POST', '/preview' ),
 		);
 		foreach ( $routes as list( $method, $path ) ) {
-			$this->assertSame( 403, $this->request( $method, $path, array( 'profile' => 'test' ) )->get_status(), $method . ' ' . $path );
+			$params = array(
+				'profile'          => 'test',
+				'coupons'          => 'spring',
+				'shipping_methods' => array( 'flat_rate' ),
+			);
+			$this->assertSame( 403, $this->request( $method, $path, $params )->get_status(), $method . ' ' . $path );
 		}
 		$this->assertNull( ExportJob::current(), 'Nothing started.' );
 	}
