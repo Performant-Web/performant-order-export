@@ -5,7 +5,7 @@
 | Slug | `performant-order-export-for-woocommerce` (Decision 1; free on WordPress.org "when checked" per the research, 2026-12-06; recheck before the repo is created) |
 | Status | approved (Mike, 2026-12-16, planning chat: 17:58 "all approved"; 18:36 the parity decisions in §11) |
 | Category | store-operations |
-| Last updated | 2026-12-16 |
+| Last updated | 2026-12-25 |
 | Minimum versions | WordPress 6.8, PHP 8.0, WooCommerce current and one version back (factory `research/PRODUCTION_PROFILE.md`) |
 | Research | factory `research/performant-order-export.md` |
 | Taste and defaults | factory [`design-guidance.md`](https://github.com/Performant-Web/factory/blob/main/design-guidance.md) |
@@ -48,6 +48,10 @@ Against **Advanced Order Export For WooCommerce** (100,000+, 5.0★), free. Its 
 | Summary reports grouped by product or customer | later | a report, not an export; ask users first |
 | Saved profiles | v0.1 (their page describes none for free) | F4 |
 | Schedules, destinations | Pro candidate (theirs too) | §6 |
+| More filters: coupon and shipping method | **v0.2** (the "and more" of the filter row above) | F9 |
+| Summary report grouped by product | **v0.2** (the product half of the summary-reports row) | F10 |
+| Summary report grouped by customer | not in v0.2: Decision 11 | §11 |
+| Excel (XLSX) | not in v0.2 until Mike approves the writer library: Decision 10 | §11 |
 
 ## 5. Must never
 1. **Load all orders into memory.** The export runs in the job runner, in batches, appending to a file. Peak memory does not grow with the number of orders (§8).
@@ -72,23 +76,30 @@ Against **Advanced Order Export For WooCommerce** (100,000+, 5.0★), free. Its 
 
 **Not in v0.1, and why:** importing orders (another product); products, customers or coupons as their own exports (ask first whether people want them); Excel (free, next release: Decision 8).
 
+**Free (v0.2, from the later list; marked v0.2 throughout; v0.1 text above is unchanged):**
+- **F9 More filters (v0.2).** Two more filters, in the export screen, the profile editor and `wp performant-orders export` (the profile's filters apply there already): **coupon code** (orders that used any of the codes typed, comma-separated, case-insensitive) and **shipping method** (orders with a shipping line of any ticked method; the choices are the methods WooCommerce has registered). Both are saved in profiles, combine with every v0.1 filter by AND, and read orders only through WooCommerce's order API (Must never 3). The Preview and the total use them.
+- **F10 Summary by product (v0.2).** A third layout in the profile, "Summary by product": one row per product (a variation counts under its own product row, named as in the order) and currency, with quantity sold, line total, line tax, and refunded quantity and amount. Never a sum across currencies (Must never 5). No personal column exists in this layout, so none is offered. The orders are read in the same batches; the running totals are kept in a private working file in the exports folder (not the database), one entry per product and currency, and deleted when the export ends or is cancelled. It uses the same file options, past exports, Cancel, CLI and expiry as any export.
+
 ## 7. Design
 - **Components** (one class each): `Columns` (the registry: key, label, group, personal or not, how to read it from an order; the tax-by-rate, refund, line-item and customer groups live in `Columns\TaxColumns`, `Columns\RefundColumns`, `Columns\ItemColumns` and `Columns\CustomerColumns` to keep it short) and `Column` (one entry of it, the value object `Rows` and the picker read; its scope is `order`, read from the order, or `item`, read from one line item: `attr:<name>` takes a variation's stored attribute, else the product's, and `pmeta:<key>` the variation's meta, then the parent's), `Profile` and `Profiles` (stored as one option, `perfexport_profiles`, not autoloaded), `Query` (filters to pages of order ids through `wc_get_orders()`), `Rows` (an order to one or many rows), `CsvWriter` (quoting, separators, BOM, the formula guard), `ExportJob` (start, progress, cancel, the lock; its per-batch and per-order writing is `BatchWriter`), `ExportColumns` (the job's columns: the profile's keys with tax by rate expanded, rates found later added at the end, and the final header; when rates were found later, rows written before them get empty cells so every row is as wide as the header), `Files` (folder, names, expiry, deny rules for Apache and a fallback PHP-served path for nginx), `Download` (the authenticated handler), `Admin\ExportRest` (the REST routes under `perfexport/v1` the export screen calls: start, progress, cancel, and the five-row preview; every route needs the `perfexport_capability` capability, `manage_woocommerce` by default), `History` (the last 10 finished exports in `perfexport_history`; the oldest's file is deleted as it falls off), `Admin\ExportScreen` (its filter rows, shared with the profile editor, are `Admin\FilterRows`), `Admin\PastExports` (the export screen's "Past exports" section and its admin-post Delete, `perfexport_delete_export`), `Admin\BulkExport` (the Orders list's bulk action, "Export with Order Export", on both order stores: the ticked ids go in the user's transient `perfexport_selection_<user_id>` for an hour, and the export screen's `selection=1` mode exports exactly those, whatever their status, forgetting them once the export starts), `Admin\ProfileEditor` (a view of the export screen, `view=profile`; its layout, file and column-row controls live in `Admin\ProfileOptions`, and its admin-post save and delete in `Admin\ProfileActions`), `Cli` (`wp performant-orders export`, F7: writes to the owner's path with `BatchWriter`'s per-order writer, without the job runner), `Diagnostics` (F8, CORE C8: the Copy diagnostics facts by section and the plain-text block, in English, nothing personal, each detected problem with its cause, fix and guide), `SiteHealth` (the same facts in Site Health → Info, section `performant-order-export`, admin only), `Admin\SupportView` (the export screen's `view=support`, linked as "Copy diagnostics": the block in a read-only textarea and a Copy button; the facts are built only there and in Site Health), `Lifecycle` (deactivation, uninstall on every site, and the "Keep data" checkbox with its admin-post save, `perfexport_keep_data`); CORE C1 (with the HPOS declaration), C5, C8.
 - **Data.** Options `perfexport_profiles` and `perfexport_history` (the last 10), neither autoloaded. Files in `uploads/performant-order-export/`. No table.
 - **Amounts** come from the order's own stored totals, never recomputed; tax columns from the order's tax lines.
 - **Capability** `manage_woocommerce` for everything (filterable).
+- **v0.2 components.** F9 adds no class: `Query` reads the two new filters (coupon codes, shipping methods), and `Admin\FilterRows` shows them. F10 adds `Summary` (one class: takes the order batch's item lines and refunds, keeps the running totals per product and currency in its working file, and yields the final rows in product-name order); `Admin\ProfileOptions` offers the layout; `ExportJob` calls `Summary` instead of `Rows` when the layout is "Summary by product", and `BatchWriter` writes its rows with the same `CsvWriter`.
 
 ## 8. Performance budget
 - Front-end page loads, checkout, and admin screens other than ours: +0 queries, 0 bytes of our code (PR gate).
 - An export batch: 200 orders or 20 seconds, whichever comes first.
 - Memory: peak memory for an export of the large fixture is within 10% of the peak for the small fixture (a test compares them), so it cannot grow with the store.
 - Our screen: 6 queries or fewer; it never counts all orders on load (the total is counted when Export is pressed).
+- **v0.2:** the new filters add 0 queries to our screen (the shipping-method choices come from WooCommerce's registered methods, the coupon codes are typed, not listed) and nothing to any other page. Summary by product: peak memory depends on the number of distinct products and currencies, not orders; a test compares a large and a small fixture with the same products, within 10%.
 
 ## 9. Compatibility and tests
 - WordPress oldest-supported, most-common and newest; WooCommerce current and one back; HPOS on with sync off, and HPOS off; multisite (each store exports its own); alongside the factory's WooCommerce conflict set.
 - PHPUnit: every column against a fixture order (taxes with two rates, a fee, a coupon, a partial refund, a full refund, a guest order, an order in a second currency); both layouts; refund rows; the formula guard; quoting of commas, quotes and newlines; BOM and separators; date ranges by each date type and across a timezone boundary; profiles saved and loaded; file expiry; the download handler refuses a wrong nonce, a wrong user and a guessed name.
 - Playwright: Export now with the starter profile → the downloaded file's rows match the fixture orders; add personal columns → they appear and are marked; cancel mid-export; a direct request to the file's address is refused; the org pain suite (+0 on the front end and checkout, one menu, no nags).
 - Large fixture: the export completes in batches, the row count equals the order count, and memory holds (§8). A test with HPOS on and the posts table emptied of orders proves Must never 3.
+- **v0.2 tests.** PHPUnit: coupon filter (one code, several, different case, none matching); shipping-method filter (one, several, an order with no shipping line); both combined with product, payment method and dates; saved in a profile and loaded; the CLI honours them. `Summary`: totals per product and currency against the fixture orders, a variation under its product, a partial and a full refund (negative quantity and amount), an order in a second currency (separate rows, never summed), the resumed second batch gives the same rows as one batch, the working file is gone after finish and cancel, the formula guard on product names, no personal column offered. Playwright: set a coupon filter and a shipping-method filter → Preview and the file hold only matching orders; choose Summary by product → the file's rows equal the fixture's totals; a user without the capability gets no filter or layout controls and the routes refuse.
 
 ## 10. Privacy, security, install
 - **Outside connections: none.**
@@ -106,3 +117,31 @@ Against **Advanced Order Export For WooCommerce** (100,000+, 5.0★), free. Its 
 7. **Menu:** WooCommerce → Order Export.
 8. **Excel (XLSX) is free, in the first release after v0.1** (Mike, 12-16 18:36: "Yes I accept those recommendations as they more closely align with our brand and strategy"). The leader exports Excel for free, and a bookkeeper asking for "an Excel file" is the commonest case. It waits for v0.1 only because it needs a writer library, which is a dependency decision of its own (`needs-human`, STANDARDS §10.1). XML, JSON, PDF and HTML are not planned. Pro stays schedules, destinations and accounting formats.
 9. **Parity additions to v0.1 (12-16):** rename column labels, product attribute and product custom-field columns, filters by product and payment method, exporting the orders ticked in the Orders list, and a five-row preview. All are in the leader's free version and none needs a decision beyond this line.
+10. **Excel (XLSX) is not in v0.2 yet (v0.2).** It needs a writer library: a dependency, which needs Mike's approval (STANDARDS §10.1). Recommendation: approve one small, Strauss-prefixed writer so Excel can follow as v0.3; until then CSV only.
+11. **Summary by customer is not in v0.2 (v0.2).** It would put customer identity in a report. Recommendation: leave it out; if users ask, group by customer id with the name as a personal column the owner must choose.
+
+## 12. Version 0.2: states and behaviours (v0.2)
+Permission for everything below: the `perfexport_capability` capability (§7); a user without it sees no control and the REST routes refuse with 403. Test coverage: §9, "v0.2 tests".
+
+**F9 More filters** (components: `Query`, `Admin\FilterRows`)
+- Empty: no coupon typed and no method ticked means no filter; the export is as in v0.1.
+- Error: a coupon code that no order used matches nothing and is not an error; a shipping method WooCommerce no longer registers but a saved profile still holds is shown as "(unavailable)" and still filters. Nothing matching: the screen says "No orders match these filters." and Export is disabled; the CLI exits 1 with "No orders match." and writes no file.
+- Given a coupon code `SPRING` typed in lower case, when the owner presses Preview, then only orders that used `SPRING` appear.
+- Given two methods ticked, when the export runs, then every order with a shipping line of either method is written, once.
+- Given a coupon, a shipping method and a product, when exported, then an order must match all three.
+- Given a profile saved with these filters, when it is loaded or run from the CLI, then the same filters apply.
+- Given a user without the capability, when they request the export screen, then they see no filter and the routes refuse.
+
+**F10 Summary by product** (components: `Summary`, `ExportJob`, `BatchWriter`, `Admin\ProfileOptions`)
+- Empty: no order in the filters means no file and the screen says "No orders match these filters."; an order with no line items adds no row. Cancel leaves no file and no working file.
+- Error: if the working file cannot be written, the export stops with "Could not save the running totals; nothing was exported." and leaves no file; a failure mid-way deletes the working file.
+- Given two orders for the same product, when exported, then one row shows the summed quantity and line total in that currency.
+- Given the same product sold in two currencies, when exported, then two rows, one per currency, never summed.
+- Given a refunded item, when exported, then the refunded quantity and amount appear on that product's row.
+- Given more orders than one batch, when the export finishes, then the rows equal those of a single batch.
+- Given the layout is chosen, when the owner opens the column picker, then no personal column is offered.
+- Given a product name starting with `=`, when written, then the formula guard neutralises it.
+
+## 13. Open questions (v0.2)
+- The leader's page says "filter by product, payment method and more" without listing the rest; F9 picks coupon and shipping method as not personal and read-only. Which others people expect is unknown.
+- Whether people want the summary by product in the same screen or as its own report is unknown (the parity row says "ask users first"); F10 puts it in the profile as a layout.
