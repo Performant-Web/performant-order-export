@@ -437,11 +437,14 @@ class ExportJobTest extends WP_UnitTestCase {
 			$this->batch( $id );
 		} finally {
 			unlink( $dir );
+			// Later tests need the folder back.
+			Files::ensure_dir();
 		}
 		$status = ExportJob::status( $id );
 		$this->assertSame( 'failed', $status['status'] );
 		$this->assertSame( 'Could not save the running totals; nothing was exported.', $status['error'] );
 		$this->assertFileDoesNotExist( $file );
+		$this->assertDirectoryExists( Files::dir() );
 	}
 
 	// phpcs:enable WordPress.WP.AlternativeFunctions
