@@ -62,8 +62,6 @@ test.describe( 'Export screen: cancel after the job finished', () => {
 		await page.getByRole( 'button', { name: 'Export', exact: true } ).click();
 		const cancel = page.getByRole( 'button', { name: 'Cancel' } );
 		await expect( cancel ).toBeVisible();
-		// Registered before the first poll is sent, so it resolves with the held poll's answer.
-		const heldPoll = page.waitForResponse( ( response ) => 'GET' === response.request().method() && ! response.url().includes( 'current' ) );
 		await pollArrived;
 		const refused = page.waitForResponse( ( response ) => 409 === response.status() );
 		await cancel.click( { force: true } );
@@ -74,9 +72,10 @@ test.describe( 'Export screen: cancel after the job finished', () => {
 		await expect( downloads.last() ).toHaveAttribute( 'href', FIRST_URL );
 
 		release();
-		await expect( page.locator( '#perfexport-message' ) ).toContainText( 'Done: 3 orders, 3 rows.', { timeout: 10000 } );
-		await heldPoll;
-		await expect( downloads.last() ).toHaveAttribute( 'href', HELD_URL );
+		// Retries until the held answer is applied: the second poll already showed FIRST_URL, so only the held answer can make this pass.
+		await expect( downloads.last() ).toHaveAttribute( 'href', HELD_URL, { timeout: 10000 } );
+		// Only checks that the message is shown, not which answer was applied.
+		await expect( page.locator( '#perfexport-message' ) ).toContainText( 'Done: 3 orders, 3 rows.' );
 		await expect( downloads ).toHaveCount( 1 );
 	} );
 } );
