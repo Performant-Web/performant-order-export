@@ -140,6 +140,8 @@ Permission for everything below: the `perfexport_capability` capability (§7); a
 - Given a refunded item, when exported, then the refunded quantity and amount appear on that product's row.
 - Given more orders than one batch, when the export finishes, then the rows equal those of a single batch.
 - Given the layout is chosen, when the owner opens the column picker, then no personal column is offered.
+- Given Summary by product is chosen in the profile editor, then the column picker and the order-columns and refunds groups are hidden, one line lists the fixed columns, and the profile's saved columns are kept for switching back.
+- Given a summary profile, when the owner presses Preview, then the first 5 rows of a summary of at most the first 50 matching orders (by ascending order id) are shown, with "Preview totals cover at most the first 50 matching orders."
 - Given a product name starting with `=`, when written, then the formula guard neutralises it.
 
 ## 13. Open questions (v0.2)

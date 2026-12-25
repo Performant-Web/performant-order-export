@@ -76,12 +76,13 @@ test.describe( 'Summary by product', () => {
 
 		await page.getByRole( 'button', { name: 'Export', exact: true } ).click();
 		const download = page.locator( '#perfexport-download' );
+		// Run the job's batches directly instead of waiting on WP-Cron: its 60 s lock, held by an
+		// earlier spawned run, can leave the nudge doing nothing. The screen then polls to Done.
 		await expect( async () => {
-			if ( ! ( await download.isVisible() ) ) {
-				await page.request.get( '/wp-cron.php?doing_wp_cron' );
-			}
-			await expect( download ).toBeVisible( { timeout: 3000 } );
-		} ).toPass( { timeout: 60000 } );
+			const ran = phpEval( '$id = Performant\\OrderExport\\ExportJob::current(); if ( $id ) { as_unschedule_all_actions( Performant\\OrderExport\\ExportJob::HOOK, array( $id ), Performant\\OrderExport\\ExportJob::GROUP ); Performant\\OrderExport\\ExportJob::run_batch( $id ); echo "ran"; }' );
+			expect( ran ).toBe( 'ran' );
+		} ).toPass( { timeout: 15000 } );
+		await expect( download ).toBeVisible( { timeout: 30000 } );
 
 		const response = await page.request.get( ( await download.getAttribute( 'href' ) ) ?? '' );
 		expect( response.status() ).toBe( 200 );
