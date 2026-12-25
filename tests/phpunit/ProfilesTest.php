@@ -82,6 +82,37 @@ class ProfilesTest extends WP_UnitTestCase {
 		$this->assertFalse( Profiles::delete( 'monthly-vat' ) );
 	}
 
+	public function test_coupon_and_shipping_filters_are_saved_normalised() {
+		$saved   = Profiles::save(
+			Profile::from_array(
+				array(
+					'name'    => 'Promo',
+					'columns' => array( 'order_number' ),
+					'filters' => array(
+						'coupons'          => ' Spring, VIP ,spring,',
+						'shipping_methods' => array( 'Flat_Rate', 'flat_rate', 'gone_method' ),
+					),
+				)
+			)
+		);
+		$filters = Profiles::get( $saved->id() )->filters();
+		$this->assertSame( array( 'spring', 'vip' ), $filters['coupons'] );
+		$this->assertSame( array( 'flat_rate', 'gone_method' ), $filters['shipping_methods'] );
+
+		$empty = Profile::from_array(
+			array(
+				'name'    => 'Empty',
+				'columns' => array( 'order_number' ),
+				'filters' => array(
+					'coupons'          => ' , ',
+					'shipping_methods' => array(),
+				),
+			)
+		);
+		$this->assertArrayNotHasKey( 'coupons', $empty->filters() );
+		$this->assertArrayNotHasKey( 'shipping_methods', $empty->filters() );
+	}
+
 	public function test_the_starter_can_be_renamed_and_keeps_its_id() {
 		$renamed = Profiles::save( Profiles::get( 'bookkeeping' )->with_name( 'Accounts' ) );
 

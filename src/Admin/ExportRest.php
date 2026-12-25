@@ -36,14 +36,16 @@ final class ExportRest {
 	 * The filter keys a request may override, each with its sanitiser.
 	 */
 	private const OVERRIDES = array(
-		'date_type'      => 'string',
-		'from'           => 'string',
-		'to'             => 'string',
-		'statuses'       => 'strings',
-		'currency'       => 'string',
-		'payment_method' => 'string',
-		'product_id'     => 'int',
-		'order_ids'      => 'ints',
+		'date_type'        => 'string',
+		'from'             => 'string',
+		'to'               => 'string',
+		'statuses'         => 'strings',
+		'currency'         => 'string',
+		'payment_method'   => 'string',
+		'product_id'       => 'int',
+		'coupons'          => 'strings',
+		'shipping_methods' => 'strings',
+		'order_ids'        => 'ints',
 	);
 
 	/**
@@ -181,11 +183,10 @@ final class ExportRest {
 	 * @throws \RuntimeException When orders change too fast for the posts store (REST answers 500).
 	 */
 	private static function preview_rows( Profile $profile, array $filters ): array {
-		$keys    = ExportColumns::column_keys( $profile );
-		$product = (int) ( $filters['product_id'] ?? 0 );
-		$rows    = array();
-		$after   = 0;
-		$read    = 0;
+		$keys  = ExportColumns::column_keys( $profile );
+		$rows  = array();
+		$after = 0;
+		$read  = 0;
 		while ( true ) { // Ends at five rows, 50 orders, or the last page.
 			$ids = Query::page( $filters, $after, self::PREVIEW_ROWS, $read );
 			if ( ! $ids ) {
@@ -195,7 +196,7 @@ final class ExportRest {
 				$after = $order_id;
 				++$read;
 				$order = wc_get_order( $order_id );
-				if ( $order instanceof \WC_Order && ( 0 === $product || Query::matches_product( $order, $product ) ) ) {
+				if ( $order instanceof \WC_Order && Query::matches( $order, $filters ) ) {
 					foreach ( Rows::for_order( $order, $keys, $profile->layout() ) as $row ) {
 						$rows[] = array_map( array( self::class, 'text' ), array_values( $row ) );
 					}
