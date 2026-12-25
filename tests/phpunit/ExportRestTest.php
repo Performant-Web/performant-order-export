@@ -11,6 +11,7 @@ use Performant\OrderExport\ExportJob;
 use Performant\OrderExport\Files;
 use Performant\OrderExport\Profile;
 use Performant\OrderExport\Profiles;
+use Performant\OrderExport\Summary;
 use WP_REST_Request;
 use WP_REST_Response;
 use WP_UnitTestCase;
@@ -239,6 +240,28 @@ class ExportRestTest extends WP_UnitTestCase {
 		$this->assertSame( array_slice( $ids, 0, 5 ), $numbers );
 		$this->assertContainsOnly( 'string', $preview->get_data()['rows'][0] );
 		$this->assertNull( ExportJob::current(), 'The preview starts no job.' );
+	}
+
+	public function test_preview_of_a_summary_profile_gives_the_summary_of_the_first_orders(): void {
+		Profiles::save( $this->profile( 'Sums', array( 'order_number' ), array( 'per' => 'summary' ) ) );
+		$ids     = $this->make_orders( 3, 2 );
+		$preview = $this->request( 'POST', '/preview', array( 'profile' => 'sums' ) );
+		$this->assertSame( 200, $preview->get_status() );
+		$this->assertSame( Summary::header(), $preview->get_data()['columns'] );
+		$this->assertTrue( $preview->get_data()['summary'] );
+
+		$expected = new Summary();
+		foreach ( $ids as $id ) {
+			$expected->add_order( wc_get_order( $id ) );
+		}
+		$this->assertSame( array_slice( $expected->rows( array() ), 0, 5 ), $preview->get_data()['rows'] );
+		$this->assertCount( 5, $preview->get_data()['rows'], 'Six products, five rows.' );
+	}
+
+	public function test_a_summary_preview_is_refused_without_the_capability(): void {
+		Profiles::save( $this->profile( 'Sums', array( 'order_number' ), array( 'per' => 'summary' ) ) );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertSame( 403, $this->request( 'POST', '/preview', array( 'profile' => 'sums' ) )->get_status() );
 	}
 
 	public function test_preview_counts_rows_not_orders_in_item_layout(): void {

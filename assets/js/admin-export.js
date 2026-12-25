@@ -124,6 +124,15 @@
 					return;
 				}
 				result.appendChild( table( response.columns, response.rows ) );
+				if ( response.summary ) {
+					const note = document.createElement( 'p' );
+					note.className = 'description';
+					note.textContent = __(
+						'Preview totals cover at most the first 50 matching orders.',
+						'performant-order-export-for-woocommerce'
+					);
+					result.appendChild( note );
+				}
 				wp.a11y.speak(
 					sprintf(
 						/* translators: %d: rows shown. */ __(

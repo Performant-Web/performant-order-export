@@ -14,6 +14,7 @@ use Performant\OrderExport\Profile;
 use Performant\OrderExport\Profiles;
 use Performant\OrderExport\Query;
 use Performant\OrderExport\Rows;
+use Performant\OrderExport\Summary;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -164,10 +165,12 @@ final class ExportRest {
 		} catch ( \InvalidArgumentException $e ) {
 			return self::invalid_filters( $e->getMessage() );
 		}
+		$summary = 'summary' === Rows::layout( $profile->layout() )['per'];
 		return new WP_REST_Response(
 			array(
-				'columns' => ExportColumns::header( $profile ),
+				'columns' => $summary ? Summary::header() : ExportColumns::header( $profile ),
 				'rows'    => $rows,
+				'summary' => $summary,
 			),
 			200
 		);
@@ -178,15 +181,16 @@ final class ExportRest {
 	 *
 	 * @param Profile              $profile The profile.
 	 * @param array<string, mixed> $filters The filters.
-	 * @return list<list<string>>
+	 * @return array<int, array<int, string>>
 	 * @throws \InvalidArgumentException When the filters are invalid.
 	 * @throws \RuntimeException When orders change too fast for the posts store (REST answers 500).
 	 */
 	private static function preview_rows( Profile $profile, array $filters ): array {
-		$keys  = ExportColumns::column_keys( $profile );
-		$rows  = array();
-		$after = 0;
-		$read  = 0;
+		$keys    = ExportColumns::column_keys( $profile );
+		$summary = 'summary' === Rows::layout( $profile->layout() )['per'] ? new Summary() : null;
+		$rows    = array();
+		$after   = 0;
+		$read    = 0;
 		while ( true ) { // Ends at five rows, 50 orders, or the last page.
 			$ids = Query::page( $filters, $after, self::PREVIEW_ROWS, $read );
 			if ( ! $ids ) {
@@ -197,16 +201,41 @@ final class ExportRest {
 				++$read;
 				$order = wc_get_order( $order_id );
 				if ( $order instanceof \WC_Order && Query::matches( $order, $filters ) ) {
-					foreach ( Rows::for_order( $order, $keys, $profile->layout() ) as $row ) {
-						$rows[] = array_map( array( self::class, 'text' ), array_values( $row ) );
-					}
+					$summary ? $summary->add_order( $order ) : self::add_rows( $rows, $order, $keys, $profile );
 				}
-				if ( count( $rows ) >= self::PREVIEW_ROWS || $read >= self::PREVIEW_ORDERS ) {
+				if ( ( ! $summary && count( $rows ) >= self::PREVIEW_ROWS ) || $read >= self::PREVIEW_ORDERS ) {
 					break 2;
 				}
 			}
 		}
+		if ( $summary ) {
+			$rows = array_map( array( self::class, 'texts' ), $summary->rows( $profile->layout() ) );
+		}
 		return array_slice( $rows, 0, self::PREVIEW_ROWS );
+	}
+
+	/**
+	 * Append an order's rows to the preview.
+	 *
+	 * @param array<int, array<int, string>> $rows    The preview rows so far.
+	 * @param \WC_Order                      $order   The order.
+	 * @param array<int, string>             $keys    Column keys.
+	 * @param Profile                        $profile The profile.
+	 */
+	private static function add_rows( array &$rows, \WC_Order $order, array $keys, Profile $profile ): void {
+		foreach ( Rows::for_order( $order, $keys, $profile->layout() ) as $row ) {
+			$rows[] = self::texts( $row );
+		}
+	}
+
+	/**
+	 * A row's cells as text.
+	 *
+	 * @param array<int, mixed> $row The row.
+	 * @return list<string>
+	 */
+	private static function texts( array $row ): array {
+		return array_map( array( self::class, 'text' ), array_values( $row ) );
 	}
 
 	/**

@@ -157,6 +157,25 @@
 		showOrderColumns();
 	}
 
+	// Summary by product has fixed columns: hide the picker and the choices that don't apply to it.
+	const columnsSection = document.getElementById(
+		'perfexport-columns-section'
+	);
+	const summaryNote = document.getElementById( 'perfexport-summary-note' );
+	const refunds = document.getElementById( 'perfexport-layout-refunds' );
+	function showLayout() {
+		const checked = per.querySelector( 'input:checked' );
+		const summary = !! checked && checked.value === 'summary';
+		columnsSection.hidden = summary;
+		summaryNote.hidden = ! summary;
+		refunds.hidden = summary;
+		orderColumns.hidden = summary || ! checked || checked.value !== 'item';
+	}
+	if ( per && columnsSection && summaryNote && refunds ) {
+		per.addEventListener( 'change', showLayout );
+		showLayout();
+	}
+
 	const del = document.getElementById( 'perfexport-delete' );
 	if ( del ) {
 		del.addEventListener( 'click', ( event ) => {
