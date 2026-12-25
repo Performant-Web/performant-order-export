@@ -18,7 +18,7 @@ final class Profile {
 	/**
 	 * The filters a profile keeps: Query's, except order_ids (a one-off choice, never saved).
 	 */
-	private const FILTER_KEYS = array( 'date_type', 'from', 'to', 'statuses', 'currency', 'payment_method', 'product_id' );
+	private const FILTER_KEYS = array( 'date_type', 'from', 'to', 'statuses', 'currency', 'payment_method', 'product_id', 'coupons', 'shipping_methods' );
 
 	/**
 	 * The starter profile's columns, in SPEC F4's order.
@@ -222,6 +222,13 @@ final class Profile {
 		foreach ( self::FILTER_KEYS as $key ) {
 			$value = $filters[ $key ] ?? null;
 			if ( null === $value || '' === $value || array() === $value ) {
+				continue;
+			}
+			if ( in_array( $key, array( 'coupons', 'shipping_methods' ), true ) ) {
+				$list = 'coupons' === $key ? Query::coupon_codes( $value ) : Query::shipping_method_ids( $value );
+				if ( $list ) {
+					$clean[ $key ] = $list;
+				}
 				continue;
 			}
 			$clean[ $key ] = match ( $key ) {

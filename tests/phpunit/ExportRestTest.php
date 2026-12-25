@@ -258,4 +258,50 @@ class ExportRestTest extends WP_UnitTestCase {
 		$this->assertSame( 200, $preview->get_status() );
 		$this->assertSame( array(), $preview->get_data()['rows'] );
 	}
+
+	public function test_preview_and_export_apply_coupon_and_shipping_overrides(): void {
+		$ids  = $this->make_orders( 3 );
+		$tags = array(
+			0 => array( 'Spring', 'flat_rate' ),
+			2 => array( 'vip', 'local_pickup' ),
+		);
+		foreach ( $tags as $at => $pair ) {
+			$order  = wc_get_order( $ids[ $at ] );
+			$coupon = new \WC_Order_Item_Coupon();
+			$coupon->set_code( strtolower( $pair[0] ) );
+			$order->add_item( $coupon );
+			$line = new \WC_Order_Item_Shipping();
+			$line->set_method_id( $pair[1] );
+			$order->add_item( $line );
+			$order->save();
+		}
+
+		$both    = array(
+			'profile'          => 'test',
+			'coupons'          => 'SPRING, vip',
+			'shipping_methods' => array( 'flat_rate', 'local_pickup' ),
+		);
+		$preview = $this->request( 'POST', '/preview', $both );
+		$this->assertSame( 200, $preview->get_status() );
+		$numbers = array_map( static fn( array $row ): int => (int) $row[0], $preview->get_data()['rows'] );
+		$this->assertSame( array( $ids[0], $ids[2] ), $numbers );
+
+		$mismatch = array(
+			'profile'          => 'test',
+			'coupons'          => array( 'vip' ),
+			'shipping_methods' => array( 'flat_rate' ),
+		);
+		$one      = $this->request( 'POST', '/preview', $mismatch );
+		$this->assertSame( array(), $one->get_data()['rows'] );
+
+		$vip   = array(
+			'profile' => 'test',
+			'coupons' => array( 'vip' ),
+		);
+		$start = $this->request( 'POST', '/exports', $vip );
+		$this->assertSame( 201, $start->get_status() );
+		$id = $start->get_data()['id'];
+		$this->run_batches( $id );
+		$this->assertSame( 1, ExportJob::status( $id )['written'] );
+	}
 }

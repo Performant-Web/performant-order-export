@@ -245,6 +245,119 @@ class QueryTest extends WP_UnitTestCase {
 		$this->assertFalse( Query::matches_product( $this->orders['taxed'], $parent->get_id() ) );
 	}
 
+	/**
+	 * An order with the given coupon codes and shipping method ids.
+	 *
+	 * @param string[] $coupons Coupon codes (created when missing).
+	 * @param string[] $methods Shipping method ids, one line each.
+	 * @param string   $payment Payment method.
+	 */
+	private function order_with( array $coupons, array $methods, string $payment = 'bacs' ): WC_Order {
+		$order = wc_create_order();
+		$order->set_payment_method( $payment );
+		foreach ( $methods as $method ) {
+			$line = new \WC_Order_Item_Shipping();
+			$line->set_method_id( $method );
+			$line->set_total( '1' );
+			$order->add_item( $line );
+		}
+		foreach ( $coupons as $code ) {
+			$order->add_item(
+				( static function () use ( $code ) {
+					$item = new \WC_Order_Item_Coupon();
+					$item->set_code( $code );
+					return $item;
+				} )()
+			);
+		}
+		$order->save();
+		return wc_get_order( $order->get_id() );
+	}
+
+	public function test_coupon_filter(): void {
+		$spring = $this->order_with( array( 'spring' ), array() );
+		$both   = $this->order_with( array( 'spring', 'vip' ), array() );
+		$none   = $this->order_with( array(), array() );
+
+		$this->assertTrue( Query::matches( $spring, array( 'coupons' => array( 'spring' ) ) ) );
+		$this->assertTrue( Query::matches( $spring, array( 'coupons' => array( 'SPRING' ) ) ) );
+		$this->assertTrue( Query::matches( $both, array( 'coupons' => array( 'vip', 'other' ) ) ) );
+		$this->assertFalse( Query::matches( $none, array( 'coupons' => array( 'spring' ) ) ) );
+		$this->assertFalse( Query::matches( $spring, array( 'coupons' => array( 'nobody-used-this' ) ) ) );
+		$this->assertTrue( Query::matches( $none, array( 'coupons' => array() ) ) );
+		$this->assertSame( Query::coupon_codes( array( 'spring', 'vip' ) ), Query::coupon_codes( ' Spring , VIP,,spring' ) );
+	}
+
+	public function test_shipping_method_filter(): void {
+		$flat  = $this->order_with( array(), array( 'flat_rate' ) );
+		$twice = $this->order_with( array(), array( 'flat_rate', 'flat_rate', 'local_pickup' ) );
+		$none  = $this->order_with( array(), array() );
+
+		$this->assertTrue( Query::matches( $flat, array( 'shipping_methods' => array( 'flat_rate' ) ) ) );
+		$this->assertTrue( Query::matches( $twice, array( 'shipping_methods' => array( 'free_shipping', 'local_pickup' ) ) ) );
+		$this->assertFalse( Query::matches( $flat, array( 'shipping_methods' => array( 'local_pickup' ) ) ) );
+		$this->assertFalse( Query::matches( $none, array( 'shipping_methods' => array( 'flat_rate' ) ) ) );
+		$this->assertTrue( Query::matches( $none, array() ) );
+	}
+
+	public function test_filters_combine_by_and(): void {
+		$product = new WC_Product_Simple();
+		$product->set_name( 'Mug' );
+		$product->save();
+		$order = $this->order_with( array( 'spring' ), array( 'flat_rate' ) );
+		$order->add_product( $product, 1 );
+		$order->save();
+		$all = array(
+			'coupons'          => array( 'spring' ),
+			'shipping_methods' => array( 'flat_rate' ),
+			'product_id'       => $product->get_id(),
+			'payment_method'   => 'bacs',
+			'from'             => gmdate( 'Y-m-d', time() - DAY_IN_SECONDS ),
+			'to'               => gmdate( 'Y-m-d', time() + DAY_IN_SECONDS ),
+		);
+
+		$this->assertTrue( Query::matches( $order, $all ) );
+		$this->assertContains( $order->get_id(), Query::page( array_merge( $all, array( 'statuses' => array( 'wc-pending' ) ) ), 0, 100 ) );
+		foreach ( array(
+			array( 'coupons' => array( 'other' ) ),
+			array( 'shipping_methods' => array( 'local_pickup' ) ),
+			array( 'product_id' => $product->get_id() + 1000 ),
+		) as $fail ) {
+			$this->assertFalse( Query::matches( $order, array_merge( $all, $fail ) ) );
+		}
+		$cod = array(
+			'statuses'       => array( 'wc-pending' ),
+			'payment_method' => 'cod',
+		);
+		$this->assertNotContains( $order->get_id(), Query::page( array_merge( $all, $cod ), 0, 100 ) );
+	}
+
+	public function test_the_new_filters_add_no_queries_to_page_or_count(): void {
+		$run = function ( array $filters ): array {
+			$queries = array();
+			$log     = static function ( string $sql ) use ( &$queries ): string {
+				$queries[] = $sql;
+				return $sql;
+			};
+			add_filter( 'query', $log );
+			Query::page( $filters, 0, 2 );
+			Query::count( $filters );
+			remove_filter( 'query', $log );
+			return $queries;
+		};
+		$run( array( 'currency' => 'USD' ) ); // Warm WooCommerce's one-off caches.
+		$this->assertSame(
+			$run( array( 'currency' => 'USD' ) ),
+			$run(
+				array(
+					'currency'         => 'USD',
+					'coupons'          => array( 'save10' ),
+					'shipping_methods' => array( 'flat_rate' ),
+				)
+			)
+		);
+	}
+
 	public function test_unknown_date_type_throws(): void {
 		$this->expectException( \InvalidArgumentException::class );
 		Query::page( array( 'date_type' => 'shipped' ), 0, 10 );

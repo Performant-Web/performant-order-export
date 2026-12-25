@@ -17,7 +17,7 @@ use WC_Order_Item_Product;
  *
  * Filters, each optional: date_type (created, paid, completed), from and to (Y-m-d, site time,
  * inclusive whole days), statuses, currency, payment_method, product_id and order_ids. The product
- * filter is not a query argument: the job applies matches_product() to each order it loads.
+ * filter is not a query argument: the job applies matches() (product, coupons, shipping_methods) to each order it loads.
  */
 final class Query {
 
@@ -81,6 +81,82 @@ final class Query {
 				continue;
 			}
 			if ( $product_id === $item->get_product_id() || $product_id === $item->get_variation_id() ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether the order passes every per-order filter: product, coupon codes and shipping methods.
+	 * The job, the CLI and the preview all call this, so they give the same orders.
+	 *
+	 * @param WC_Order             $order   The order.
+	 * @param array<string, mixed> $filters The filters.
+	 */
+	public static function matches( WC_Order $order, array $filters ): bool {
+		$product_id = (int) ( $filters['product_id'] ?? 0 );
+		if ( $product_id > 0 && ! self::matches_product( $order, $product_id ) ) {
+			return false;
+		}
+		$coupons = self::coupon_codes( $filters['coupons'] ?? array() );
+		if ( $coupons && ! array_intersect( array_map( 'wc_strtolower', $order->get_coupon_codes() ), $coupons ) ) {
+			return false;
+		}
+		$methods = self::shipping_method_ids( $filters['shipping_methods'] ?? array() );
+		return ! $methods || self::has_shipping_method( $order, $methods );
+	}
+
+	/**
+	 * Coupon codes from a list or a comma-separated string: trimmed, lower case, unique, no empties.
+	 *
+	 * @param mixed $value The filter value.
+	 * @return string[]
+	 */
+	public static function coupon_codes( $value ): array {
+		$codes = array();
+		foreach ( self::split_list( $value ) as $code ) {
+			$codes[] = wc_strtolower( $code );
+		}
+		return array_values( array_unique( $codes ) );
+	}
+
+	/**
+	 * Shipping method ids from a list or a comma-separated string, sanitised, unique, no empties.
+	 *
+	 * @param mixed $value The filter value.
+	 * @return string[]
+	 */
+	public static function shipping_method_ids( $value ): array {
+		$ids = array_filter( array_map( 'sanitize_key', self::split_list( $value ) ), static fn( string $id ): bool => '' !== $id );
+		return array_values( array_unique( $ids ) );
+	}
+
+	/**
+	 * Trimmed non-empty strings from a list or a comma-separated string.
+	 *
+	 * @param mixed $value The filter value.
+	 * @return string[]
+	 */
+	private static function split_list( $value ): array {
+		$parts = array();
+		foreach ( (array) $value as $entry ) {
+			if ( is_scalar( $entry ) ) {
+				array_push( $parts, ...explode( ',', (string) $entry ) );
+			}
+		}
+		return array_values( array_filter( array_map( 'trim', $parts ), static fn( string $part ): bool => '' !== $part ) );
+	}
+
+	/**
+	 * Whether a shipping line of the order uses one of the method ids.
+	 *
+	 * @param WC_Order $order   The order.
+	 * @param string[] $methods Method ids.
+	 */
+	private static function has_shipping_method( WC_Order $order, array $methods ): bool {
+		foreach ( $order->get_items( 'shipping' ) as $item ) {
+			if ( $item instanceof \WC_Order_Item_Shipping && in_array( sanitize_key( $item->get_method_id() ), $methods, true ) ) {
 				return true;
 			}
 		}

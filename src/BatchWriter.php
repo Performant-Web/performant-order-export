@@ -55,7 +55,7 @@ final class BatchWriter {
 	}
 
 	/**
-	 * Write one order's rows, when it passes the product filter, and move the job past it. WP-CLI's
+	 * Write one order's rows, when it passes the per-order filters, and move the job past it. WP-CLI's
 	 * export (Cli) writes with this too, so both give the same rows.
 	 *
 	 * @param CsvWriter            $writer   The writer.
@@ -64,9 +64,8 @@ final class BatchWriter {
 	 * @param array<string, mixed> $state    The job state, updated in place.
 	 */
 	public static function write_order( CsvWriter $writer, $handle, int $order_id, array &$state ): void {
-		$order      = wc_get_order( $order_id );
-		$product_id = (int) ( $state['filters']['product_id'] ?? 0 );
-		if ( $order instanceof \WC_Order && ( 0 === $product_id || Query::matches_product( $order, $product_id ) ) ) {
+		$order = wc_get_order( $order_id );
+		if ( $order instanceof \WC_Order && Query::matches( $order, $state['filters'] ?? array() ) ) {
 			ExportColumns::note_rates( $order, $state );
 			foreach ( Rows::for_order( $order, ExportColumns::keys( $state ), $state['profile']['layout'] ) as $row ) {
 				$writer->write_row( $handle, $row );
