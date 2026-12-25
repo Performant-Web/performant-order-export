@@ -13,7 +13,9 @@ use Performant\OrderExport\ExportColumns;
 use Performant\OrderExport\Profile;
 use Performant\OrderExport\Profiles;
 use Performant\OrderExport\Query;
+use Performant\OrderExport\Files;
 use Performant\OrderExport\Rows;
+use Performant\OrderExport\Summary;
 use Performant\OrderExport\Tests\Fixtures\Orders;
 use WC_DateTime;
 use WC_Order;
@@ -461,5 +463,62 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertSame( 3, $pages );
 		$numbers = array_column( array_slice( $this->records(), 1 ), 0 );
 		$this->assertSame( array_map( static fn( int $id ): string => wc_get_order( $id )->get_order_number(), $ids ), $numbers );
+	}
+
+	/**
+	 * Save a summary-layout profile named "Totals".
+	 */
+	private function save_summary_profile(): Profile {
+		$profile = Profile::from_array(
+			array(
+				'name'    => 'Totals',
+				'columns' => array( 'order_number' ),
+				'layout'  => array( 'per' => 'summary' ),
+				'file'    => array( 'bom' => false ),
+			)
+		);
+		$saved   = Profiles::save( $profile );
+		$this->assertNotWPError( $saved );
+		return $profile;
+	}
+
+	public function test_a_summary_profile_writes_the_summary_rows_and_no_file_in_the_exports_folder(): void {
+		$orders = Orders::create();
+		$this->save_summary_profile();
+		$before = (array) glob( Files::dir() . '/*' );
+		add_filter( 'perfexport_batch_size', static fn(): int => 2 );
+
+		$this->export(
+			array(
+				'profile' => 'Totals',
+				'status'  => 'completed,processing,on-hold,refunded',
+			)
+		);
+
+		$summary = new Summary();
+		foreach ( $orders as $order ) {
+			if ( in_array( $order->get_status(), array( 'completed', 'processing', 'on-hold', 'refunded' ), true ) ) {
+				$summary->add_order( wc_get_order( $order->get_id() ) );
+			}
+		}
+		$expected = array_merge( array( Summary::header() ), $summary->rows( array() ) );
+		$this->assertSame( $expected, $this->records() );
+		$this->assertSame( $before, (array) glob( Files::dir() . '/*' ) );
+	}
+
+	public function test_a_summary_with_no_matching_order_is_an_error_and_no_file(): void {
+		$this->save_summary_profile();
+
+		$this->assertSame( 'No orders match.', $this->export_error( array( 'profile' => 'Totals' ) ) );
+		$this->assertFileDoesNotExist( $this->path );
+	}
+
+	public function test_a_summary_to_an_unwritable_path_is_an_error_and_no_file(): void {
+		Orders::create();
+		$this->save_summary_profile();
+		$this->path = get_temp_dir() . 'perfexport-no-such-folder/out.csv';
+
+		$this->assertStringContainsString( 'could not be created', $this->export_error( array( 'profile' => 'Totals' ) ) );
+		$this->assertFileDoesNotExist( $this->path );
 	}
 }

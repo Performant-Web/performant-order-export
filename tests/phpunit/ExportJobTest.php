@@ -11,6 +11,7 @@ use Performant\OrderExport\ExportJob;
 use Performant\OrderExport\Files;
 use Performant\OrderExport\History;
 use Performant\OrderExport\Profile;
+use Performant\OrderExport\Summary;
 use Performant\OrderExport\Tests\Fixtures\Orders;
 use WP_UnitTestCase;
 
@@ -355,5 +356,141 @@ class ExportJobTest extends WP_UnitTestCase {
 		// Stricter: the 180 extra orders add under 2 KB each, far less than one order object; only the
 		// page of ids grows with the batch. Before the caches were released this was about 17 KB.
 		$this->assertLessThan( 180 * 2048, $growth[200] - $growth[20], $report );
+	}
+
+	/**
+	 * A summary-layout profile.
+	 */
+	private function summary_profile(): Profile {
+		return Profile::from_array(
+			array(
+				'name'    => 'Summary',
+				'columns' => array( 'order_number' ),
+				'layout'  => array( 'per' => 'summary' ),
+				'file'    => array(
+					'bom' => false,
+					'eol' => "\n",
+				),
+			)
+		);
+	}
+
+	/**
+	 * Working files left in the exports folder.
+	 *
+	 * @return string[]
+	 */
+	private function totals_files(): array {
+		return (array) glob( Files::dir() . '/*.totals.php' );
+	}
+
+	public function test_a_summary_job_in_several_batches_equals_one_summary_and_leaves_no_working_file(): void {
+		$orders = Orders::create();
+		add_filter( 'perfexport_batch_size', static fn(): int => 2 );
+		$id = $this->start( $this->summary_profile() );
+
+		$this->assertGreaterThan( 1, $this->run_batches( $id ) );
+		$this->assertSame( 'done', ExportJob::status( $id )['status'] );
+
+		$summary = new Summary();
+		foreach ( $orders as $order ) {
+			if ( in_array( 'wc-' . $order->get_status(), \Performant\OrderExport\Query::default_statuses(), true ) ) {
+				$summary->add_order( wc_get_order( $order->get_id() ) );
+			}
+		}
+		$expected = array( implode( ',', Summary::header() ) );
+		foreach ( $summary->rows( array() ) as $row ) {
+			$expected[] = implode( ',', $row );
+		}
+		$lines = array_map( static fn( $l ) => str_replace( '"', '', $l ), $this->lines( $id ) );
+		$this->assertSame( $expected, $lines );
+		$this->assertSame( array(), $this->totals_files() );
+	}
+
+	public function test_cancelling_a_summary_job_leaves_no_file(): void {
+		Orders::create();
+		add_filter( 'perfexport_batch_size', static fn(): int => 2 );
+		$id   = $this->start( $this->summary_profile() );
+		$file = (string) Files::path_for( (string) ExportJob::latest()['file_id'] );
+		$this->batch( $id );
+		$this->assertNotSame( array(), $this->totals_files() );
+
+		ExportJob::cancel( $id );
+		$this->assertFileDoesNotExist( $file );
+		$this->assertSame( array(), $this->totals_files() );
+	}
+
+	// phpcs:disable WordPress.WP.AlternativeFunctions -- The test swaps our folder for a file.
+	public function test_a_summary_job_that_cannot_save_its_totals_fails_and_leaves_no_file(): void {
+		Orders::create();
+		$id   = $this->start( $this->summary_profile() );
+		$file = (string) Files::path_for( (string) ExportJob::latest()['file_id'] );
+		$dir  = Files::dir();
+		// The folder becomes a file, so the working file cannot be written.
+		unlink( $file );
+		foreach ( (array) scandir( $dir ) as $name ) {
+			is_file( $dir . '/' . $name ) && unlink( $dir . '/' . $name );
+		}
+		rmdir( $dir );
+		file_put_contents( $dir, 'in the way' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		try {
+			$this->batch( $id );
+		} finally {
+			unlink( $dir );
+		}
+		$status = ExportJob::status( $id );
+		$this->assertSame( 'failed', $status['status'] );
+		$this->assertSame( 'Could not save the running totals; nothing was exported.', $status['error'] );
+		$this->assertFileDoesNotExist( $file );
+	}
+
+	// phpcs:enable WordPress.WP.AlternativeFunctions
+
+	public function test_a_summary_job_matching_no_order_is_done_with_no_file_and_no_history(): void {
+		$id   = $this->start( $this->summary_profile() );
+		$file = (string) Files::path_for( (string) ExportJob::latest()['file_id'] );
+		$this->run_batches( $id );
+
+		$status = ExportJob::status( $id );
+		$this->assertSame( 'done', $status['status'] );
+		$this->assertSame( 0, $status['written'] );
+		$this->assertFileDoesNotExist( $file );
+		$this->assertSame( array(), $this->totals_files() );
+		$this->assertSame( array(), History::all() );
+	}
+
+	public function test_a_finished_summary_is_in_history(): void {
+		Orders::create();
+		$id = $this->start( $this->summary_profile() );
+		$this->run_batches( $id );
+
+		$all = History::all();
+		$this->assertCount( 1, $all );
+		$this->assertSame( ExportJob::status( $id )['file_id'], $all[0]['file_id'] );
+		$this->assertGreaterThan( 0, $all[0]['rows'] );
+		$this->assertGreaterThan( 0, $all[0]['bytes'] );
+	}
+
+	public function test_peak_memory_of_a_summary_batch_of_200_is_within_10_percent_of_20(): void {
+		if ( ! function_exists( 'memory_reset_peak_usage' ) ) {
+			$this->markTestSkipped( 'memory_reset_peak_usage() needs PHP 8.2.' );
+		}
+		$this->make_orders( 220 );
+		$size = 20;
+		add_filter(
+			'perfexport_batch_size',
+			static function () use ( &$size ) {
+				return $size;
+			}
+		);
+		$id   = $this->start( $this->summary_profile() );
+		$peak = array();
+		foreach ( array( 20, 200 ) as $size ) {
+			memory_reset_peak_usage();
+			$this->batch( $id );
+			$peak[ $size ] = memory_get_peak_usage();
+		}
+		$this->assertSame( 220, ExportJob::status( $id )['written'] );
+		$this->assertLessThanOrEqual( 1.1 * $peak[20], $peak[200], sprintf( 'Peak: %d vs %d bytes.', $peak[20], $peak[200] ) );
 	}
 }

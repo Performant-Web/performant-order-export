@@ -179,7 +179,8 @@ final class Cli {
 	 * @return array<string, mixed> The final state: written, rows.
 	 */
 	private static function write( Profile $profile, array $filters, $handle, string $path, int $total ): array {
-		$state = ExportColumns::columns_state( $profile ) + array(
+		$summary = 'summary' === Rows::layout( $profile->layout() )['per'] ? new Summary() : null;
+		$state   = ExportColumns::columns_state( $profile ) + array(
 			'filters' => $filters,
 			'written' => 0,
 			'rows'    => 0,
@@ -188,8 +189,12 @@ final class Cli {
 		);
 		try {
 			$writer = new CsvWriter( $profile->file() );
-			$writer->write_header( $handle, ExportColumns::labels( $state ) );
-			self::write_pages( $writer, $handle, $state, $total );
+			$writer->write_header( $handle, $summary ? Summary::header() : ExportColumns::labels( $state ) );
+			self::write_pages( $writer, $handle, $state, $total, $summary );
+			if ( $summary ) {
+				// Held in memory: one process, so no working file (SPEC F7). Memory is products x currencies.
+				BatchWriter::write_summary_rows( $summary, $writer, $handle, $state );
+			}
 			fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Opened in open().
 			$handle = null;
 			if ( $state['extra'] ) {
@@ -212,15 +217,16 @@ final class Cli {
 	 * @param resource             $handle The file.
 	 * @param array<string, mixed> $state  The export state, updated in place.
 	 * @param int                  $total  Orders the filters select.
+	 * @param Summary|null         $summary The summary's totals, for the summary layout.
 	 */
-	private static function write_pages( CsvWriter $writer, $handle, array &$state, int $total ): void {
+	private static function write_pages( CsvWriter $writer, $handle, array &$state, int $total, ?Summary $summary ): void {
 		/** This filter is documented in src/BatchWriter.php. */
 		$size     = max( 1, (int) apply_filters( 'perfexport_batch_size', 200 ) );
 		$progress = stream_isatty( STDOUT ) ? \WP_CLI\Utils\make_progress_bar( __( 'Exporting orders', 'performant-order-export-for-woocommerce' ), $total ) : null;
 		do {
 			$ids = Query::page( $state['filters'], (int) $state['last_id'], $size, (int) $state['read'] );
 			foreach ( $ids as $order_id ) {
-				BatchWriter::write_order( $writer, $handle, $order_id, $state );
+				BatchWriter::write_order( $writer, $handle, $order_id, $state, $summary );
 				if ( $progress ) {
 					$progress->tick();
 				}
