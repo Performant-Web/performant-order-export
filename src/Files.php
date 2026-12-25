@@ -42,7 +42,7 @@ final class Files {
 	/**
 	 * The only names the folder holds.
 	 */
-	private const NAME_PATTERN = '/^export-\d{4}-\d{2}-\d{2}-[0-9a-f]{32}\.csv\.php\z/';
+	private const NAME_PATTERN = '/^export-\d{4}-\d{2}-\d{2}-[0-9a-f]{32}(?:\.csv|\.totals)\.php\z/';
 
 	private const HTACCESS = "# Export files are served only through the plugin's authenticated download.\n"
 		. "<IfModule mod_authz_core.c>\n\tRequire all denied\n</IfModule>\n"
@@ -62,6 +62,19 @@ final class Files {
 	 */
 	public static function new_id(): string {
 		return 'export-' . gmdate( 'Y-m-d' ) . '-' . bin2hex( random_bytes( 16 ) ) . '.csv.php';
+	}
+
+	/**
+	 * The name of the working file that holds an export's running totals (F10).
+	 *
+	 * @param string $id An export file's id from new_id().
+	 * @return string|null Null when the id is not one of our names.
+	 */
+	public static function totals_id( string $id ): ?string {
+		if ( null === self::path_for( $id ) || ! str_ends_with( $id, '.csv.php' ) ) {
+			return null;
+		}
+		return substr( $id, 0, -strlen( '.csv.php' ) ) . '.totals.php';
 	}
 
 	/**
