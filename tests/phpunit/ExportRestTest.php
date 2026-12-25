@@ -258,6 +258,30 @@ class ExportRestTest extends WP_UnitTestCase {
 		$this->assertCount( 5, $preview->get_data()['rows'], 'Six products, five rows.' );
 	}
 
+	public function test_a_summary_preview_of_filters_matching_no_order_has_the_header_and_no_rows(): void {
+		Profiles::save( $this->profile( 'Sums', array( 'order_number' ), array( 'per' => 'summary' ) ) );
+		$this->make_orders( 2 );
+		$preview = $this->request(
+			'POST',
+			'/preview',
+			array(
+				'profile' => 'sums',
+				'coupons' => 'nosuchcoupon',
+			)
+		);
+		$this->assertSame( 200, $preview->get_status() );
+		$this->assertSame( Summary::header(), $preview->get_data()['columns'] );
+		$this->assertSame( array(), $preview->get_data()['rows'] );
+	}
+
+	public function test_a_summary_preview_of_orders_without_line_items_has_no_rows(): void {
+		Profiles::save( $this->profile( 'Sums', array( 'order_number' ), array( 'per' => 'summary' ) ) );
+		$this->make_orders( 2, 0 );
+		$preview = $this->request( 'POST', '/preview', array( 'profile' => 'sums' ) );
+		$this->assertSame( 200, $preview->get_status() );
+		$this->assertSame( array(), $preview->get_data()['rows'] );
+	}
+
 	public function test_a_summary_preview_is_refused_without_the_capability(): void {
 		Profiles::save( $this->profile( 'Sums', array( 'order_number' ), array( 'per' => 'summary' ) ) );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
