@@ -242,6 +242,11 @@
 				numbers.format( job.rows )
 			)
 		);
+		// Two answers can arrive for one finished job (a poll in flight when Cancel was refused).
+		const old = $( 'perfexport-download' );
+		if ( old ) {
+			old.parentNode.remove();
+		}
 		const link = document.createElement( 'a' );
 		link.className = 'button button-primary';
 		link.id = 'perfexport-download';

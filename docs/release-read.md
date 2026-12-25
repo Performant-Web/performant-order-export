@@ -56,12 +56,12 @@ Multisite: deactivation and uninstall loop over every site with `switch_to_blog`
 | --- | --- | --- |
 | Activate | Active at the start; the "Order Export" item sits under WooCommerce. Page loads in about 0.1 s with 85 to 92 queries (Query Monitor, includes WooCommerce admin). | Same screen. |
 | Export screen, filters | Clean, labels aligned, nothing cut off. | Fields stack in one column and are readable. The page scrolls sideways (see below). |
-| Preview (first 5 rows) | Table of 5 rows in id order appears under the buttons, no layout jump. | Not looked at separately; the table is 11 columns wide, so it will overflow the same way. |
+| Preview (first 5 rows) | Table of 5 rows in id order appears under the buttons, no layout jump. | Seen in the second pass: the table scrolls inside its own box; the page does not scroll sideways (page width 390). |
 | Export (12 orders) | Buttons and filters grey out, a progress bar reads "0 of 12 orders written" with a Cancel button, then "Done: 12 orders, 12 rows." and the file appears in Past exports with Download and Delete. The CSV on disk has the `.csv.php` exit stub, the BOM, the chosen columns and 12 rows. A second export of 3 orders finished within 15 s. | Past exports table is wider than the screen (see below). |
-| Orders list bulk action | "Export with Order Export" on 3 ticked orders opened the screen with "Exporting the 3 orders you ticked" and exported exactly 3. | Not repeated. |
+| Orders list bulk action | "Export with Order Export" on 3 ticked orders opened the screen with "Exporting the 3 orders you ticked" and exported exactly 3. | Second pass: same three ticked orders opened "Exporting the 3 orders you ticked in the Orders list"; readable, buttons wrap cleanly. |
 | Profile editor | Edited Bookkeeping (added Item name), saved, got "Profile saved." | Columns wrap into a readable checkbox grid; 21 px sideways scroll. |
 | Deactivate | Deactivated with WP-CLI; the plugin's options stay, as designed. | n/a |
-| Uninstall | See "Not checked". | n/a |
+| Uninstall | Second pass: `wp plugin deactivate`, then `wp plugin uninstall performant-order-export-for-woocommerce --skip-delete` returned in seconds; no `perfexport*` options left and the exports folder gone; plugin folder kept and reactivated. | n/a |
 
 Seen and not fixed:
 
@@ -71,16 +71,37 @@ Seen and not fixed:
 - The Product filter stays enabled while the others grey out during an export.
 - One console error on every admin page, `ERR_NAME_NOT_RESOLVED`: a WordPress or WooCommerce asset that needs the internet, which the sandbox lacks. Not from this plugin.
 
+## Second pass (2026-12-25)
+
+Every flow above marked "Not done", "Not captured" or "Not looked at", on the dev stack in Chrome, at 1280 px and 390 px, with a screenshot of each looked at. Data: 14 orders (a billing name starting with `=`, a 50-character name, product names of 70 characters, two payment methods, one refund), later 150 more (six in EUR with a tax line), 164 in all.
+
+| Flow | 1280 px | 390 px |
+| --- | --- | --- |
+| Preview, empty state | "No orders match these filters." in a notice under the buttons. | Not repeated. |
+| Preview, 5 rows | Table fills the width, the refunded order shows Refunded 5.00. | Table scrolls inside its box; page width stays 390. |
+| Export, 14 and 164 orders | Progress, then "Done: 14 orders, 14 rows." and the file in Past exports (164 and 13 KB for the large one). | 164-order export ran with the same layout. |
+| Cancel | Clicking Cancel on a job that had just finished answered 409; the screen then showed **two Download buttons** (fixed here, see Found). | A real Cancel on a 164-order job: "Export cancelled.", the form is usable again. |
+| Download in the browser | Fetching the Download link as the admin gave 200, `text/csv`, an attachment name with site and time, `nosniff`; the body is the header and rows with no exit stub. | Download and Delete are reachable by scrolling the Past exports box sideways. |
+| Past exports Delete | "Export deleted." and the row is gone. | Same, at 390 px. |
+| Copy diagnostics | Versions, HPOS, profile and folder lines; no personal data. | Readable, the box scrolls, Copy button below. |
+| Bulk action | Not repeated. | Opens "Exporting the 3 orders you ticked in the Orders list". |
+| Uninstall | See the table above. | n/a |
+
+Not done in the sandbox: a failed export (no way to make a batch fail without changing code or the queue); the content of the CSV for the EUR and tax orders (they were created and exported in the 164 but the file was not read before uninstall); a real outside network.
+
+Seen and not fixed (second pass): after Delete the green "Export deleted." notice from the address stays on the screen through the next export and cancel, because it comes from the URL.
+
 ## Found
 
-- **Nothing that needed a fix in this PR.**
+- **Second pass:** with Cancel refused (409) because the export had just finished, the screen showed two Download buttons, one per answer it got. Fixed in `assets/js/admin-export.js` (`done()` drops the earlier button); spec `tests/e2e/export-cancel-race.spec.ts` failed first with 2 buttons, passes now.
+- First pass: nothing that needed a fix.
 - Two files are over the repo's ~300-line guide: `src/ExportJob.php` (396) and `src/Admin/ExportScreen.php` (420). Not a defect; filed as #74.
 - Any user with the export capability can read the progress of, or cancel, another user's running export, and see the download link. They already have the capability to export every order, so no access is gained; noted as design.
 
 ## Not checked
 
-- Uninstall was not completed by hand: after deactivating, `wp plugin uninstall` did not return in the sandbox and the tool call was cut off after 30 minutes, so the result (options and the exports folder removed) was not seen. Uninstall is covered by `LifecycleTest` and `tests/e2e/org/lifecycle.spec.ts`. Deactivation was done by hand.
-- Not looked at by hand: the Preview table, the bulk action and the Past exports Delete and Download buttons at 390 px; Download in the browser (the file on disk was read instead); Cancel; the Copy diagnostics screen; any export bigger than 12 orders; a store with refunds, taxes or several currencies.
+- Uninstall was not seen in the first pass (the call did not return); the second pass completed it, see "Used by hand".
+- A failed export, the content of the CSV for several currencies and taxes, and the Copy button's clipboard write.
 - Never change an order (§5.6) is shown by reading, not by a test.
 - WordPress and WooCommerce version matrix, HPOS on and off in CI beyond what `bin/check --gate` runs, and the large fixture at store scale.
 - Translation files, accessibility and visual design.
