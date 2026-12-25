@@ -40,6 +40,8 @@
 			currency: data.get( 'currency' ) || '',
 			payment_method: data.get( 'payment_method' ) || '',
 			product_id: parseInt( data.get( 'product_id' ) || '0', 10 ) || 0,
+			coupons: data.get( 'coupons' ) || '',
+			shipping_methods: data.getAll( 'shipping_methods[]' ),
 		};
 	}
 
@@ -100,6 +102,7 @@
 	}
 
 	function preview() {
+		$( 'perfexport-export' ).disabled = false;
 		notice( '', '' );
 		result.innerHTML = '';
 		wp.apiFetch( {
@@ -109,6 +112,8 @@
 		} )
 			.then( ( response ) => {
 				if ( ! response.rows.length ) {
+					// Nothing to export until a filter changes (SPEC F9).
+					$( 'perfexport-export' ).disabled = true;
 					notice(
 						'info',
 						__(
@@ -308,6 +313,12 @@
 		url.searchParams.set( 'profile', event.target.value );
 		url.searchParams.delete( 'perfexport_notice' );
 		window.location.assign( url.toString() );
+	} );
+	form.addEventListener( 'change', () => {
+		$( 'perfexport-export' ).disabled = false;
+	} );
+	form.addEventListener( 'input', () => {
+		$( 'perfexport-export' ).disabled = false;
 	} );
 	$( 'perfexport-preview' ).addEventListener( 'click', preview );
 	$( 'perfexport-export' ).addEventListener( 'click', start );

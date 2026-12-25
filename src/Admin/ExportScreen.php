@@ -238,7 +238,7 @@ final class ExportScreen {
 	 * The profile's filters, with last month and the default statuses where it has none.
 	 *
 	 * @param Profile $profile The profile.
-	 * @return array{date_type: string, from: string, to: string, statuses: string[], currency: string, payment_method: string, product_id: int}
+	 * @return array{date_type: string, from: string, to: string, statuses: string[], currency: string, payment_method: string, product_id: int, coupons: string, shipping_methods: string[]}
 	 */
 	public static function filters( Profile $profile ): array {
 		$saved = $profile->filters();
@@ -251,13 +251,15 @@ final class ExportScreen {
 		}
 		$statuses = isset( $saved['statuses'] ) && is_array( $saved['statuses'] ) && $saved['statuses'] ? $saved['statuses'] : Query::default_statuses();
 		return array(
-			'date_type'      => (string) ( $saved['date_type'] ?? 'created' ),
-			'from'           => $from,
-			'to'             => $to,
-			'statuses'       => array_map( 'strval', $statuses ),
-			'currency'       => (string) ( $saved['currency'] ?? '' ),
-			'payment_method' => (string) ( $saved['payment_method'] ?? '' ),
-			'product_id'     => (int) ( $saved['product_id'] ?? 0 ),
+			'date_type'        => (string) ( $saved['date_type'] ?? 'created' ),
+			'from'             => $from,
+			'to'               => $to,
+			'statuses'         => array_map( 'strval', $statuses ),
+			'currency'         => (string) ( $saved['currency'] ?? '' ),
+			'payment_method'   => (string) ( $saved['payment_method'] ?? '' ),
+			'product_id'       => (int) ( $saved['product_id'] ?? 0 ),
+			'coupons'          => implode( ', ', Query::coupon_codes( $saved['coupons'] ?? array() ) ),
+			'shipping_methods' => Query::shipping_method_ids( $saved['shipping_methods'] ?? array() ),
 		);
 	}
 
