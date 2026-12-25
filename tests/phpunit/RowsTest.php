@@ -294,4 +294,9 @@ class RowsTest extends WP_UnitTestCase {
 		remove_filter( 'perfexport_row', $cb );
 		$this->assertSame( array( array( $order->get_order_number() ) ), $rows );
 	}
+
+	public function test_the_summary_layout_is_kept_and_an_unknown_one_falls_back_to_order(): void {
+		$this->assertSame( 'summary', Rows::layout( array( 'per' => 'summary' ) )['per'] );
+		$this->assertSame( 'order', Rows::layout( array( 'per' => 'nope' ) )['per'] );
+	}
 }

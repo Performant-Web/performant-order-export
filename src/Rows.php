@@ -45,7 +45,7 @@ final class Rows {
 	 *
 	 * @param \WC_Order            $order       The order.
 	 * @param array<int, string>   $column_keys Column keys, in column order. Unknown keys give empty cells.
-	 * @param array<string, mixed> $layout      per (`order`|`item`), order_columns_on (`every`|`first`),
+	 * @param array<string, mixed> $layout      per (`order`|`item`|`summary`), order_columns_on (`every`|`first`),
 	 *                                          refunds (`columns`|`rows`), decimal (`.`|`,`), date_format (`iso`|`site`).
 	 * @return list<array<int, mixed>> Each row is a list of cells in column order (after perfexport_row).
 	 */
@@ -71,7 +71,7 @@ final class Rows {
 	 */
 	public static function layout( array $layout ): array {
 		$allowed = array(
-			'per'              => array( 'order', 'item' ),
+			'per'              => array( 'order', 'item', 'summary' ),
 			'order_columns_on' => array( 'every', 'first' ),
 			'refunds'          => array( 'columns', 'rows' ),
 			'decimal'          => array( '.', ',' ),

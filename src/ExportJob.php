@@ -66,6 +66,7 @@ final class ExportJob {
 			'read'     => 0,
 			'last_id'  => 0,
 			'file_id'  => $file_id,
+			'summary'  => 'summary' === Rows::layout( $profile->layout() )['per'],
 			'user_id'  => $user_id,
 			'started'  => time(),
 			'finished' => 0,
@@ -73,7 +74,7 @@ final class ExportJob {
 		);
 
 		try {
-			( new CsvWriter( $profile->file() ) )->write_header( $handle, ExportColumns::labels( $state ) );
+			( new CsvWriter( $profile->file() ) )->write_header( $handle, $state['summary'] ? Summary::header() : ExportColumns::labels( $state ) );
 		} catch ( \RuntimeException $e ) {
 			return new WP_Error( 'perfexport_write_failed', $e->getMessage() );
 		} finally {
@@ -125,10 +126,7 @@ final class ExportJob {
 		$state['status']   = 'cancelled';
 		$state['finished'] = time();
 		self::save( $id, $state );
-		$path = Files::path_for( (string) $state['file_id'] );
-		if ( null !== $path && is_file( $path ) ) {
-			wp_delete_file( $path );
-		}
+		BatchWriter::discard( $state );
 		return true;
 	}
 
@@ -203,6 +201,10 @@ final class ExportJob {
 		$state['status']   = 'failed';
 		$state['error']    = $message;
 		$state['finished'] = time();
+		if ( ! empty( $state['summary'] ) ) {
+			// A summary has nothing worth keeping before its rows are written.
+			BatchWriter::discard( $state );
+		}
 		self::save( $id, $state );
 	}
 
@@ -241,7 +243,9 @@ final class ExportJob {
 	 */
 	private static function finish( string $id, array $state ): void {
 		try {
-			if ( $state['extra'] ) {
+			if ( ! empty( $state['summary'] ) ) {
+				BatchWriter::finish_summary( $state );
+			} elseif ( $state['extra'] ) {
 				ExportColumns::rewrite_header( $state );
 			}
 			$state['status'] = 'done';
@@ -251,7 +255,7 @@ final class ExportJob {
 		}
 		$state['finished'] = time();
 		self::save( $id, $state );
-		if ( 'done' === $state['status'] ) {
+		if ( 'done' === $state['status'] && ( empty( $state['summary'] ) || $state['written'] > 0 ) ) {
 			History::record_job( $state );
 		}
 	}
