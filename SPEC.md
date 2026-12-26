@@ -44,14 +44,14 @@ Against **Advanced Order Export For WooCommerce** (100,000+, 5.0★), free. Its 
 | Preview before exporting | **v0.1 (added 12-16)**: the first 5 rows | F1 |
 | Order columns on every item row, or the first only | v0.1 | F3 |
 | CSV | v0.1 | F5 |
-| Excel (XLSX), XML, JSON, PDF, HTML | Excel: later, free (the first release after v0.1); the others: not doing | Decision 8 |
+| Excel (XLSX), XML, JSON, PDF, HTML | Excel: **v0.3**, free (Decisions 8 and 10); the others: not doing | Decisions 8, 10 |
 | Summary reports grouped by product or customer | later | a report, not an export; ask users first |
 | Saved profiles | v0.1 (their page describes none for free) | F4 |
 | Schedules, destinations | Pro candidate (theirs too) | §6 |
 | More filters: coupon and shipping method | **v0.2** (the "and more" of the filter row above) | F9 |
 | Summary report grouped by product | **v0.2** (the product half of the summary-reports row) | F10 |
 | Summary report grouped by customer | not in v0.2: Decision 11 | §11 |
-| Excel (XLSX) | not in v0.2 until Mike approves the writer library: Decision 10 | §11 |
+| Excel (XLSX) | **v0.3**: OpenSpout as the one writer library, its PHP version still for Mike: Decision 10 | §11 |
 
 ## 5. Must never
 1. **Load all orders into memory.** The export runs in the job runner, in batches, appending to a file. Peak memory does not grow with the number of orders (§8).
@@ -74,7 +74,7 @@ Against **Advanced Order Export For WooCommerce** (100,000+, 5.0★), free. Its 
 
 **Pro (later, candidates):** scheduled exports to email, SFTP or Google Sheets; accounting formats (QuickBooks, Xero and others); "only orders since the last export".
 
-**Not in v0.1, and why:** importing orders (another product); products, customers or coupons as their own exports (ask first whether people want them); Excel (free, next release: Decision 8).
+**Not in v0.1, and why:** importing orders (another product); products, customers or coupons as their own exports (ask first whether people want them); Excel (free, v0.3: Decisions 8 and 10).
 
 **Free (v0.2, from the later list; marked v0.2 throughout; v0.1 text above is unchanged):**
 - **F9 More filters (v0.2).** Two more filters, in the export screen, the profile editor and `wp performant-orders export` (the profile's filters apply there already): **coupon code** (orders that used any of the codes typed, comma-separated, case-insensitive) and **shipping method** (orders with a shipping line of any ticked method; the choices are the methods WooCommerce has registered). Both are saved in profiles, combine with every v0.1 filter by AND, and read orders only through WooCommerce's order API (Must never 3). The Preview and the total use them.
@@ -117,7 +117,15 @@ Against **Advanced Order Export For WooCommerce** (100,000+, 5.0★), free. Its 
 7. **Menu:** WooCommerce → Order Export.
 8. **Excel (XLSX) is free, in the first release after v0.1** (Mike, 12-16 18:36: "Yes I accept those recommendations as they more closely align with our brand and strategy"). The leader exports Excel for free, and a bookkeeper asking for "an Excel file" is the commonest case. It waits for v0.1 only because it needs a writer library, which is a dependency decision of its own (`needs-human`, STANDARDS §10.1). XML, JSON, PDF and HTML are not planned. Pro stays schedules, destinations and accounting formats.
 9. **Parity additions to v0.1 (12-16):** rename column labels, product attribute and product custom-field columns, filters by product and payment method, exporting the orders ticked in the Orders list, and a five-row preview. All are in the leader's free version and none needs a decision beyond this line.
-10. **Excel (XLSX) is not in v0.2 yet (v0.2).** It needs a writer library: a dependency, which needs Mike's approval (STANDARDS §10.1). Recommendation: approve one small, Strauss-prefixed writer so Excel can follow as v0.3; until then CSV only.
+10. **Excel (XLSX) is v0.3, with one writer library: `openspout/openspout`, prefixed with Strauss** (CORE.md, Packaging). Mike, 12-25 19:19 Toronto: "Recommended: yes, for v0.3." Until v0.3 ships, CSV only.
+    - **Licence:** MIT (GPL-compatible).
+    - **Why this one:** it writes rows as it goes, so a batch never has to sit in memory as a whole sheet (SPEC §5.1). Its README says "keeping the memory usage really low". Its only dependencies are PHP extensions (`ext-zip`, `ext-xmlreader`, `ext-dom`, `ext-libxml`, `ext-filter`, and `ext-fileinfo` from 4.x), no other packages. The alternative `shuchkin/simplexlsxgen` (MIT, 1.5.17, 2026-05-03) was ruled out: it keeps every row of a sheet in memory until save, which breaks §5.1.
+    - **Size:** the release zip is about 187 KB (3.7.4 and 4.33.1) or 248 KB (5.18.1); the PHP source is about 640 KB uncompressed in 5.18.1.
+    - **Last release:** 4.33.1 on 2026-12-24; 5.18.1 on 2026-12-25; 3.7.4 on 2022-03-31.
+    - **PHP version, Mike to choose.** The plugin requires PHP 8.0 (the minimum-versions row at the top of this file; `Requires PHP` in the plugin header). The newest releases need more: 5.18.1 needs PHP 8.4, 4.33.1 needs PHP 8.3, and only 3.7.4 runs on 8.0, which has not had a release since 2022.
+      - **(a) Recommended:** pin 4.33.1 and raise the floor to PHP 8.3 when v0.3 ships. This changes `Requires PHP` in the plugin header and `readme.txt`, and is a user-facing change that the v0.3 release notes must say.
+      - **(b)** keep PHP 8.0 and pin 3.7.4. Nothing else changes, but the library is four years old.
+    - Pinning, Strauss prefixing and the dependency PR itself are for the v0.3 build; this PR adds no code and no `composer.json` change. The dependency PR is `risk:high` and needs `mike-approved`.
 11. **Summary by customer is not in v0.2 (v0.2).** It would put customer identity in a report. Recommendation: leave it out; if users ask, group by customer id with the name as a personal column the owner must choose.
 
 ## 12. Version 0.2: states and behaviours (v0.2)
