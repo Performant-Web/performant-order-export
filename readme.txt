@@ -2,6 +2,8 @@
 Tags: woocommerce, order export, csv, export orders, bookkeeping
 Requires at least: 6.8
 Tested up to: 7.2
+WC requires at least: 11.2
+WC tested up to: 11.4.1
 Requires PHP: 8.0
 Stable tag: 0.1.0
 License: GPLv2 or later
@@ -11,7 +13,9 @@ Export WooCommerce orders to CSV with exactly the columns your bookkeeper wants.
 
 == Description ==
 
-Performant Order Export for WooCommerce is in development and not yet released.
+Choose the columns, their order and their labels. Choose one row per order or one row per line item. Filter by date, status, currency, payment method, product, coupon code and shipping method. Preview the first 5 rows, then export: the export runs in the background, in batches, so a large store does not time out or run out of memory. Save each set of choices as a profile. Exports can also be run from the command line with WP-CLI.
+
+Nothing is sent from your site.
 
 == Frequently Asked Questions ==
 
@@ -42,21 +46,29 @@ Yes, with two filters. `perfexport_columns` adds a column to the picker and to e
     return $row;
 }, 10, 3 );`
 
+== Privacy ==
+
+The plugin makes no outside connections and sends nothing from your site. It stores its profiles, its list of past exports and its settings in your WordPress database. An export holds personal data (names, email addresses, addresses) only when you choose those columns. The export file is written to your uploads folder, is private, and is deleted after 24 hours. See the changelog for what "Keep profiles and past exports" leaves behind when the plugin is deleted.
+
 == Changelog ==
 
 = 0.1.0 =
-* In development.
-* Refund amounts with refunds as rows are written as plain negative numbers (-10.00, or -10,00 with the decimal comma), not prefixed with an apostrophe. Text that is not exactly a signed decimal is still guarded against formulas.
-* Line-item columns: name, SKU, quantity, price, line totals and tax, and any product attribute or product meta key typed by name.
-* Layouts: one row per order (line items joined with " | ") or one row per line item, order columns on every item row or the first only, refunds as rows with negative amounts or as columns; decimal comma or point; ISO 8601 or the site's date format. Developers can change a row with the `perfexport_row` filter.
-* Saved profiles, free and unlimited: columns (with your own labels) and their order, layout, filters and file options. A starter profile, "Bookkeeping", holds the money columns and no personal data.
-* Export files are kept private: random names in a folder that refuses direct requests (with a PHP exit stub for servers that ignore .htaccess), deleted after 24 hours by a daily clean-up.
-* Past exports: the last 10 finished exports under the form, with when, profile, orders, rows, size, who ran it and when the file expires; Download and Delete until it does.
-* Exports run in the background in batches of 200 orders (or 20 seconds), with progress and Cancel; a failed export shows its error. Tax by rate gives one column per store tax rate. A rate deleted since that an exported order still holds gets its own column at the end, and every row has as many cells as the header. Developers can change the batch with the `perfexport_batch_size` and `perfexport_batch_seconds` filters.
-* Export routes for the export screen: start, progress, cancel, and a preview of the first 5 rows. Only users who may manage WooCommerce (filter `perfexport_capability`) can use them.
-* The export screen, WooCommerce → Order Export: pick a profile, a date range (created, paid or completed), statuses, currency, payment method and product; Preview shows the first 5 rows; Export shows progress with Cancel, and a Download button when done.
-* The profile editor (New profile, Edit profile on the export screen): pick columns by group, with personal data marked; add order meta, product attribute and product meta keys by name; order and rename the columns in your file; choose the layout, the file options and the saved filters; save, save as a new profile, or delete.
-* "Export with Order Export" in the Orders list's bulk actions: tick orders, choose it, and the export screen exports exactly those orders, whatever their status, with the profile you pick.
-* WP-CLI: `wp performant-orders export --profile=<name> [--from=<date>] [--to=<date>] [--status=<list>] --output=<path>` writes an export straight to a file, in batches, with a progress bar. It never overwrites a file, and a failed export leaves no partial file. It applies the profile's coupon and shipping-method filters too, and a run that matches no order exits 1 with "No orders match." and writes no file.
-* Copy diagnostics (a link at the foot of the export screen) and a Performant Order Export section in Site Health → Info: versions, HPOS, profiles' shapes, the exports folder, the last export, the batch queue, the theme and plugins, and any problem found with its cause, fix and guide. Nothing personal, and nothing leaves your site.
-* Deactivating stops the daily clean-up and any export still running; your profiles and files stay. Deleting the plugin removes its settings, profiles and export files on every site, unless you tick "Keep profiles and past exports when the plugin is deleted" at the bottom of the export screen.
+* First release.
+* The export screen, WooCommerce → Order Export: pick a profile, a date range (by date created, paid or completed), statuses, currency, payment method, product, coupon codes and shipping methods. Preview shows the first 5 rows; Export shows progress with Cancel, and a Download button when it is done. A failed export shows its error.
+* The Orders list has a bulk action, "Export with Order Export": tick orders, choose it, and the export screen exports exactly those orders, whatever their status, with the profile you pick.
+* Columns, grouped in the picker: order, totals, tax by rate, shipping, coupons, refunds, line items, customer and addresses (personal data is marked), and order custom fields by key. Line-item columns are name, SKU, quantity, price, line totals and tax, and any product attribute or product custom field typed by name.
+* Tax by rate gives one column per tax rate that the exported orders hold. A rate deleted since then, that an exported order still holds, gets its own column at the end. Every row has as many cells as the header.
+* Layouts: one row per order (line items joined with " | "), or one row per line item with the order columns on every item row or on the first only. Refunds appear as rows with negative amounts, or as columns.
+* Summary by product: one row per product and currency, with the quantity sold, the line total, the line tax, and the refunded quantity and amount. Amounts are never added up across currencies.
+* Coupon code and shipping method filters, in the export screen, the profile editor and WP-CLI. A coupon filter matches orders that used any of the codes typed; a shipping method filter matches orders with a shipping line of any ticked method. Both combine with the other filters.
+* File options: comma, semicolon or tab delimiter; UTF-8 with or without a byte order mark; decimal point or decimal comma; ISO 8601 or the site's date format; Windows or Unix line endings. Refund amounts are plain negative numbers (-10.00, or -10,00 with the decimal comma). A cell that a spreadsheet would run as a formula is written as text.
+* Saved profiles are free and unlimited: columns with your own labels and their order, layout, filters and file options. A starter profile, "Bookkeeping", holds the order number, dates, status, currency, subtotal, discount, shipping, tax, total, refunded amount and payment method. It has no personal data.
+* The profile editor (New profile, or Edit profile on the export screen): save, save as a new profile, or delete.
+* Export files are kept private: random file names, in a folder that refuses direct requests (with a PHP exit stub for servers that ignore .htaccess). They can be downloaded only by users who may manage WooCommerce. A daily clean-up deletes them after 24 hours, and the clean-up also runs when a new export starts.
+* Past exports: the last 10 finished exports under the export form, with when, profile, orders, rows, size, who ran it, and when the file expires. Download and Delete until it does.
+* Exports run in the background in batches of 200 orders or 20 seconds, whichever comes first, with progress and Cancel. Developers can change the batch with the `perfexport_batch_size` and `perfexport_batch_seconds` filters.
+* Only users who may manage WooCommerce can start, watch, cancel, preview or download an export. Developers can change who with the `perfexport_capability` filter.
+* WP-CLI: `wp performant-orders export --profile=<name or id> [--from=<date>] [--to=<date>] [--status=<list>] --output=<path>` writes an export straight to a file, in batches, with a progress bar in a terminal. It never overwrites a file, and a failed export leaves no partial file. It applies the profile's filters too.
+* Copy diagnostics (a link at the foot of the export screen) and a "Performant Order Export" section in Tools → Site Health → Info: versions, settings, the exports folder, the last export, the batch queue, the theme and plugin names and versions, and any problem found, with its cause and its fix. Nothing personal, and nothing leaves your site.
+* Deactivating the plugin stops the daily clean-up and any export still running (that export is marked cancelled). Your profiles, past exports and files stay.
+* Deleting the plugin removes its settings, profiles, past exports and export files on every site, unless you tick "Keep profiles and past exports when the plugin is deleted" at the bottom of the export screen. Files kept that way are not deleted after 24 hours once the plugin is gone: if they hold personal data, delete the folder uploads/performant-order-export yourself.
