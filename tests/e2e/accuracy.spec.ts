@@ -50,6 +50,8 @@ function history(): Entry[] {
 
 /** Run Export on the screen with today's orders in CURRENCY and wait for Done. */
 async function exportOnScreen( page: Page, orders: number ): Promise< void > {
+	// The last export's WP-Cron run leaves core's doing_cron lock for up to 60 s; the next nudge would wait it out.
+	testsCli( 'wp transient delete doing_cron >/dev/null 2>&1 || true' );
 	const today = phpEval( 'echo wp_date( "Y-m-d" );' );
 	await page.goto( '/wp-admin/admin.php?page=perfexport' );
 	await page.getByLabel( 'From', { exact: true } ).fill( today );
@@ -63,7 +65,7 @@ async function exportOnScreen( page: Page, orders: number ): Promise< void > {
 			await page.request.get( '/wp-cron.php?doing_wp_cron' );
 		}
 		await expect( download ).toBeVisible( { timeout: 3000 } );
-	} ).toPass( { timeout: 60000 } );
+	} ).toPass( { timeout: 120000 } );
 	await expect( page.locator( '#perfexport-message' ) ).toContainText( `Done: ${ orders } order` );
 }
 
@@ -103,8 +105,9 @@ function expectedFacts(): Record< string, string > {
 		'Last export rows': String( job.rows ),
 		'Last export started': utc( Number( job.started ) ),
 		'Last export finished': utc( Number( job.finished ) ),
-		'Exports folder writable': testsCli( `test -w ${ dir } && echo yes || echo no` ).trim(),
-		'Exports folder protected': testsCli( `test -f ${ dir }/.htaccess && test -f ${ dir }/index.php && echo yes || echo no` ).trim(),
+		// A folder not created yet counts as writable when its parent is (it is made at the first export).
+		'Exports folder writable': testsCli( `{ test -d ${ dir } && test -w ${ dir }; } || { ! test -e ${ dir } && test -w $( dirname ${ dir } ); } && echo yes || echo no` ).trim(),
+		'Exports folder protected': testsCli( `! test -d ${ dir } && echo 'not created yet' || { test -f ${ dir }/.htaccess && test -f ${ dir }/index.php && echo yes || echo no; }` ).trim(),
 		'Export files': String( files.length ),
 		'Pending batch actions': String( queue.pending ),
 		'Failed batch actions': String( queue.failed ),
@@ -114,6 +117,9 @@ function expectedFacts(): Record< string, string > {
 }
 
 test.describe( 'Accuracy: screen figures match their sources', () => {
+	// The second test reads the state the first builds: a retry runs both again.
+	test.describe.configure( { mode: 'serial' } );
+
 	const orderIds: number[] = [];
 	let adminName = '';
 	let secondId = 0;
@@ -138,6 +144,8 @@ test.describe( 'Accuracy: screen figures match their sources', () => {
 	} );
 
 	test( 'Past exports: every row against History, the files and the users', async ( { page, browser } ) => {
+		// Two exports through the screen, each waiting on Action Scheduler.
+		test.setTimeout( 300_000 );
 		orderIds.push( ...createOrders( 1 ) );
 		await exportOnScreen( page, 1 );
 
