@@ -1,4 +1,4 @@
-import { request as playwrightRequest, type APIRequestContext } from '@playwright/test';
+import { request as playwrightRequest, type APIRequestContext, type APIResponse } from '@playwright/test';
 import { test, expect, RequestUtils } from '@wordpress/e2e-test-utils-playwright';
 import { securityProbe, wpCli } from '../utils/debug-log';
 import { setPluginStatus } from '../utils/main-flow';
@@ -23,6 +23,13 @@ const ADMIN_POST: string[] = [
 	'admin_post_perfexport_download',
 	'admin_post_perfexport_keep_data',
 	'admin_post_perfexport_save_profile',
+];
+// The Orders list's bulk action, on both order stores (src/Admin/BulkExport.php).
+const BULK: string[] = [
+	'bulk_actions-edit-shop_order',
+	'bulk_actions-woocommerce_page_wc-orders',
+	'handle_bulk_actions-edit-shop_order',
+	'handle_bulk_actions-woocommerce_page_wc-orders',
 ];
 
 // Each export route with a request that would act if it were let through ('/perfexport/v1' only lists
@@ -77,6 +84,31 @@ function refused( status: number ): string {
 	return status >= 400 && status < 500 ? 'refused' : String( status );
 }
 
+/**
+ * "refused" for a 4xx, a redirect to the login screen (what an admin screen gives anonymous users), or a
+ * WordPress error page (wp_die: WooCommerce's Orders screen answers 500 with one to a subscriber, before
+ * any of our code runs). Anything else gives the status. The callers also check that nothing changed.
+ */
+async function refusedOrLogin( response: APIResponse ): Promise< string > {
+	const location = response.headers()[ 'location' ] ?? '';
+	const toLogin = response.status() >= 300 && response.status() < 400 && location.includes( 'wp-login.php' );
+	if ( toLogin || ( response.status() >= 400 && response.status() < 500 ) ) {
+		return 'refused';
+	}
+	const wpDie = response.status() >= 500 && ( await response.text() ).includes( 'id="error-page"' );
+	return wpDie ? 'refused' : String( response.status() );
+}
+
+/** Whether WooCommerce stores orders in its own tables (HPOS), which decides the Orders list's URL and nonce. */
+function hposOn(): boolean {
+	return wpCli( 'option get woocommerce_custom_orders_table_enabled' ).trim() === 'yes';
+}
+
+/** The ticked ids the admin's selection holds, as JSON, read through our own API. */
+function selectionOf( adminId: string ): string {
+	return wpCli( `eval 'echo wp_json_encode( Performant\\OrderExport\\Admin\\BulkExport::selection( ${ adminId } ) );'` );
+}
+
 const REFUSED = [ 'save: refused', 'delete: refused' ];
 
 /**
@@ -92,7 +124,7 @@ async function keepDataAction( request: APIRequestContext, nonce?: string ): Pro
 	return refused( response.status() );
 }
 
-type Probe = { ajax: string[]; admin_post: string[]; rest: string[]; nonce: string };
+type Probe = { ajax: string[]; admin_post: string[]; bulk: string[]; rest: string[]; nonce: string };
 
 test.describe( 'Org pain suite: our entry points', () => {
 	test.beforeAll( async ( { requestUtils } ) => {
@@ -109,6 +141,7 @@ test.describe( 'Org pain suite: our entry points', () => {
 		expect( found.rest, 'REST routes of ours (add them to this spec)' ).toEqual( REST );
 		expect( found.ajax, 'admin-ajax actions of ours (add them to this spec)' ).toEqual( AJAX );
 		expect( found.admin_post, 'admin-post actions of ours (add them to this spec)' ).toEqual( ADMIN_POST );
+		expect( found.bulk, 'Orders bulk-action hooks of ours (add them to this spec)' ).toEqual( BULK );
 	} );
 
 	test( 'REST routes refuse anonymous users, subscribers and a missing or wrong nonce, and start nothing', async ( {
@@ -198,4 +231,96 @@ test.describe( 'Org pain suite: our entry points', () => {
 
 		expect( wpCli( 'option get perfexport_keep_data' ).trim(), 'Keep data is still unticked' ).toBe( '' );
 	} );
+
+	test( 'the Orders bulk action refuses anonymous users, subscribers and a missing or wrong nonce, and changes no selection', async ( {
+		page,
+		requestUtils,
+		baseURL,
+	} ) => {
+		const adminId = tickTwoOrders();
+		const before = selectionOf( adminId );
+		expect( before, 'the administrator has ticked orders to protect' ).toBe( '[101,102]' );
+
+		// The list the bulk form posts to, on the order store WooCommerce uses (HPOS or the posts table).
+		const hpos = hposOn();
+		const list = hpos ? '/wp-admin/admin.php?page=wc-orders' : '/wp-admin/edit.php?post_type=shop_order';
+		const idField = hpos ? 'id[]' : 'post[]';
+		const bulkNonce = hpos ? 'bulk-orders' : 'bulk-posts';
+		const bulk = ( request: APIRequestContext, nonce?: string ) =>
+			request.post( list, {
+				form: { action: 'perfexport_export', [ idField ]: '101', ...( nonce === undefined ? {} : { _wpnonce: nonce } ) },
+				maxRedirects: 0,
+			} );
+
+		const anonymous = await playwrightRequest.newContext( { baseURL, storageState: { cookies: [], origins: [] } } );
+		expect( await refusedOrLogin( await bulk( anonymous ) ), 'anonymous' ).toBe( 'refused' );
+		await anonymous.dispose();
+
+		const username = `perfexport-subscriber-${ Date.now() }`;
+		const password = 'subscriber-password';
+		const user = await requestUtils.createUser( { username, email: `${ username }@example.com`, password, roles: [ 'subscriber' ] } );
+		const subscriberContext = await playwrightRequest.newContext( { baseURL } );
+		const subscriber = new RequestUtils( subscriberContext, { user: { username, password } } );
+		await subscriber.setupRest();
+		const own = await subscriberContext.get( `/wp-admin/admin-ajax.php?action=e2e_security_probe&nonce_for=${ bulkNonce }` );
+		const { nonce: subscriberNonce } = ( await own.json() ) as Probe;
+		expect( await refusedOrLogin( await bulk( subscriberContext, subscriberNonce ) ), 'a subscriber with their own nonce' ).toBe( 'refused' );
+		await subscriberContext.dispose();
+		await requestUtils.rest( { method: 'DELETE', path: `/wp/v2/users/${ user.id }`, params: { force: true, reassign: 1 } } );
+
+		expect( await refusedOrLogin( await bulk( page.request ) ), 'the administrator without a nonce' ).toBe( 'refused' );
+		expect( await refusedOrLogin( await bulk( page.request, 'wrong-nonce' ) ), 'the administrator with a wrong nonce' ).toBe( 'refused' );
+
+		expect( selectionOf( adminId ), 'the ticked orders are unchanged' ).toBe( before );
+	} );
+
+	test( '"Choose orders by filter instead" refuses anonymous users and subscribers, forgets nothing without a valid nonce', async ( {
+		page,
+		requestUtils,
+		baseURL,
+	} ) => {
+		const adminId = tickTwoOrders();
+		const before = selectionOf( adminId );
+		expect( before, 'the administrator has ticked orders to protect' ).toBe( '[101,102]' );
+
+		const forget = ( request: APIRequestContext, nonce?: string ): Promise< APIResponse > =>
+			request.get( '/wp-admin/admin.php', {
+				params: { page: 'perfexport', selection: '0', ...( nonce === undefined ? {} : { _wpnonce: nonce } ) },
+				maxRedirects: 0,
+			} );
+
+		const anonymous = await playwrightRequest.newContext( { baseURL, storageState: { cookies: [], origins: [] } } );
+		expect( await refusedOrLogin( await forget( anonymous ) ), 'anonymous' ).toBe( 'refused' );
+		await anonymous.dispose();
+
+		const username = `perfexport-subscriber-${ Date.now() }`;
+		const password = 'subscriber-password';
+		const user = await requestUtils.createUser( { username, email: `${ username }@example.com`, password, roles: [ 'subscriber' ] } );
+		const subscriberContext = await playwrightRequest.newContext( { baseURL } );
+		const subscriber = new RequestUtils( subscriberContext, { user: { username, password } } );
+		await subscriber.setupRest();
+		const own = await subscriberContext.get( '/wp-admin/admin-ajax.php?action=e2e_security_probe&nonce_for=perfexport_forget_selection' );
+		const { nonce: subscriberNonce } = ( await own.json() ) as Probe;
+		expect( await refusedOrLogin( await forget( subscriberContext, subscriberNonce ) ), 'a subscriber with their own nonce' ).toBe( 'refused' );
+		await subscriberContext.dispose();
+		await requestUtils.rest( { method: 'DELETE', path: `/wp/v2/users/${ user.id }`, params: { force: true, reassign: 1 } } );
+
+		// The screen still renders for the administrator (200); only the forgetting is refused.
+		expect( ( await forget( page.request ) ).status(), 'the administrator without a nonce' ).toBe( 200 );
+		expect( ( await forget( page.request, 'wrong-nonce' ) ).status(), 'the administrator with a wrong nonce' ).toBe( 200 );
+		expect( selectionOf( adminId ), 'the ticked orders are still remembered' ).toBe( before );
+
+		// The control: with the administrator's own nonce the same request does forget them.
+		const probe = await page.request.get( '/wp-admin/admin-ajax.php?action=e2e_security_probe&nonce_for=perfexport_forget_selection' );
+		const { nonce } = ( await probe.json() ) as Probe;
+		expect( ( await forget( page.request, nonce ) ).status(), 'with a valid nonce' ).toBe( 200 );
+		expect( selectionOf( adminId ), 'with a valid nonce the selection is forgotten' ).toBe( '[]' );
+	} );
 } );
+
+/** Ticks two orders for the administrator, as the Orders list's bulk action does, and returns the admin's id. */
+function tickTwoOrders(): string {
+	const adminId = wpCli( `user get ${ process.env.WP_USERNAME ?? 'admin' } --field=ID` ).trim();
+	wpCli( `eval 'Performant\\OrderExport\\Admin\\BulkExport::remember( ${ adminId }, array( 101, 102 ) );'` );
+	return adminId;
+}
