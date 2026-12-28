@@ -9,6 +9,7 @@
  * - `ajax`: the admin-ajax hooks (`wp_ajax_*`, `wp_ajax_nopriv_*`) named `perfexport_*` or with a
  *   callback in our plugin's folder;
  * - `admin_post`: the same for `admin_post_*` and `admin_post_nopriv_*`;
+ * - `bulk`: the Orders list's `bulk_actions-*` and `handle_bulk_actions-*` filters that are ours;
  * - `rest`: the REST routes under `/perfexport/` or with a callback in our plugin's folder;
  * - `nonce`: with `?nonce_for=<action>`, the current user's nonce for that action, so the spec can
  *   send a valid nonce from a user who lacks the capability.
@@ -107,6 +108,7 @@ add_action(
 			array(
 				'ajax'       => perfexport_e2e_our_hooks( array( 'wp_ajax_', 'wp_ajax_nopriv_' ) ),
 				'admin_post' => perfexport_e2e_our_hooks( array( 'admin_post_', 'admin_post_nopriv_' ) ),
+				'bulk'       => perfexport_e2e_our_hooks( array( 'bulk_actions-', 'handle_bulk_actions-' ) ),
 				'rest'       => perfexport_e2e_our_routes(),
 				'nonce'      => '' === $nonce_for ? '' : wp_create_nonce( $nonce_for ),
 			)
