@@ -44,8 +44,10 @@ test.describe( 'Org pain suite: text domain', () => {
 
 	test.beforeAll( () => {
 		previousLocale = siteLocale();
+		// The languages folder is absent on a fresh test site, so make it before anything goes into it.
+		testsCli( 'mkdir -p wp-content/languages/plugins' );
 		placeholderMade = testsCli( `test -e ${ CORE_MO } && echo kept || { touch ${ CORE_MO } && echo made; }` ).trim() === 'made';
-		testsCli( `mkdir -p wp-content/languages/plugins && cp ${ FIXTURE } ${ TARGET }` );
+		testsCli( `cp ${ FIXTURE } ${ TARGET }` );
 		setSiteLocale( LOCALE );
 	} );
 
