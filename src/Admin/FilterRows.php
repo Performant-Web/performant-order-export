@@ -38,7 +38,7 @@ final class FilterRows {
 	 */
 	public static function row( string $label, string $control, callable $field ): void {
 		echo '<tr><th scope="row">';
-		echo '' === $control ? esc_html( $label ) : '<label for="' . esc_attr( $control ) . '">' . esc_html( $label ) . '</label>';
+		echo '' === $control ? esc_html( $label ) : '<label id="' . esc_attr( self::label_id( $control ) ) . '" for="' . esc_attr( $control ) . '">' . esc_html( $label ) . '</label>';
 		echo '</th><td>';
 		$field();
 		echo '</td></tr>';
@@ -131,6 +131,28 @@ final class FilterRows {
 			$options[ (string) $id ] = '' !== $title ? wp_strip_all_tags( $title ) : (string) $id;
 		}
 		self::row( __( 'Payment method', 'performant-order-export-for-woocommerce' ), 'payment_method', static fn() => self::select( 'payment_method', $options, $selected ) );
+	}
+
+	/**
+	 * The id of a row's label, which the product search's combobox names itself by.
+	 *
+	 * @param string $control The control's id.
+	 */
+	private static function label_id( string $control ): string {
+		return 'perfexport-' . $control . '-label';
+	}
+
+	/**
+	 * Names WooCommerce's product search box after its label. select2 draws the box as a span with
+	 * role=combobox and no name of its own; the label points at the hidden select, so it never reaches it.
+	 */
+	public static function name_product_search(): void {
+		// Runs when select2 has drawn the box (on load, and again when WooCommerce re-initialises it).
+		$script = '( function () { var name = function () {'
+			. ' var box = document.getElementById( "select2-product_id-container" );'
+			. ' if ( box ) { box.setAttribute( "aria-labelledby", "' . self::label_id( 'product_id' ) . '" ); }'
+			. ' }; jQuery( name ); jQuery( document.body ).on( "wc-enhanced-select-init", name ); } )();';
+		wp_add_inline_script( 'wc-enhanced-select', $script );
 	}
 
 	/**
