@@ -66,6 +66,7 @@ final class ExportScreen {
 		if ( wp_script_is( 'wc-enhanced-select', 'registered' ) ) {
 			wp_enqueue_script( 'wc-enhanced-select' );
 			wp_enqueue_style( 'woocommerce_admin_styles' );
+			FilterRows::name_product_search();
 		}
 		if ( self::is_profile_view() ) {
 			ProfileEditor::enqueue();
