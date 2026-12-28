@@ -19,6 +19,9 @@ composer.json
 composer.lock
 package.json
 package-lock.json
+yarn.lock
+pnpm-lock.yaml
+bunfig.toml
 phpcs.xml.dist
 phpstan.neon.dist
 phpunit.xml.dist
@@ -34,6 +37,7 @@ README.md
 compose.yaml
 bin
 docker
+docs
 .check-logs
 
 # The developer run checks out the factory and writes sandbox stubs next to the plugin;
