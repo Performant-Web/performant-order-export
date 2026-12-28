@@ -13,6 +13,9 @@
 #   bin/check --full     everything: ESLint on assets/js/, PHPUnit single site
 #                        and multisite, the query budget (wp profile), Plugin
 #                        Check on the distributable, every Playwright spec
+#   bin/check --large    the large fixture (20,000 orders): builds it and runs
+#                        LargeExportTest; fails if the test skips. Not part of
+#                        --gate or --full; the nightly runs it
 #   bin/check --baselines
 #                        writes the screenshot baselines that no longer match, or
 #                        are missing, then runs those specs again to prove them
@@ -53,7 +56,7 @@ die() {
 }
 
 usage() {
-	sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+	sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -61,6 +64,7 @@ while [ $# -gt 0 ]; do
 	--fast) MODE=fast ;;
 	--gate) MODE=gate ;;
 	--full) MODE=full ;;
+	--large) MODE=large ;;
 	--baselines) MODE=baselines ;;
 	--base)
 		[ $# -ge 2 ] || die "--base needs a git ref"
@@ -443,6 +447,21 @@ check_baselines() {
 	if [ "$FAILED" = 0 ]; then check_e2e "${specs[@]}"; fi
 }
 
+# --large: LargeExportTest builds tests/fixtures/large-orders.php in the test database and
+# exports it. A skip exits 0, so the run counts only if the test printed its LARGE: line.
+check_large() {
+	local line
+	step large large.log "PERFEXPORT_LARGE=1 vendor/bin/phpunit --colors=never --filter 'LargeExportTest::'"
+	line="$(grep -m1 '^LARGE:' "$LOGS/large.log" || true)"
+	if [ "$STATUS" = 0 ] && [ -n "$line" ]; then
+		report PASS "Large fixture" "${line#LARGE: }" "$SECS"
+	elif [ "$STATUS" = 0 ]; then
+		report FAIL "Large fixture" "the test skipped or printed no LARGE: line" "$SECS"
+	else
+		report FAIL "Large fixture" "$(grep -m1 -E '^1\) ' "$LOGS/large.log" || tail -n1 "$LOGS/large.log")" "$SECS"
+	fi
+}
+
 # --- Run -------------------------------------------------------------------------
 
 main() {
@@ -458,6 +477,8 @@ main() {
 
 	if [ "$MODE" = baselines ]; then
 		check_baselines
+	elif [ "$MODE" = large ]; then
+		check_large
 	elif [ "$MODE" = full ] || [ "$MODE" = gate ]; then
 		check_phpcs
 		check_phpstan
