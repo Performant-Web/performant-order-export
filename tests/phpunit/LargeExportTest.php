@@ -29,6 +29,9 @@ class LargeExportTest extends WP_UnitTestCase {
 		if ( '1' !== getenv( 'PERFEXPORT_LARGE' ) ) {
 			$this->markTestSkipped( 'Set PERFEXPORT_LARGE=1 (bin/check --large).' );
 		}
+		if ( ! function_exists( 'memory_reset_peak_usage' ) ) {
+			$this->markTestSkipped( 'memory_reset_peak_usage() needs PHP 8.2.' );
+		}
 		if ( ! class_exists( 'WooCommerce' ) || ! function_exists( 'as_enqueue_async_action' ) ) {
 			$this->markTestSkipped( 'WooCommerce is not active.' );
 		}
@@ -52,17 +55,21 @@ class LargeExportTest extends WP_UnitTestCase {
 		$this->assertSame( $expected, $large['lines'], 'The CSV has one row per order.' );
 		$this->assertLessThanOrEqual( 200, $large['biggest'], 'No batch handled more than 200 orders.' );
 		$this->assertGreaterThanOrEqual( (int) ceil( $expected / 200 ), $large['batches'] );
+		// The assertion compares peaks as SPEC §8 words them. Each peak includes the memory the build leaves in
+		// this process, so the 10% allowance is measured over that baseline; growth_mb in LARGE: shows the export's own part.
 		$this->assertLessThanOrEqual( $small['peak'] * 1.10, $large['peak'], 'Peak memory stays within 10% of the small fixture.' );
 
 		fwrite( // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- The one line bin/check --large looks for.
 			STDERR,
 			sprintf(
-				"\nLARGE: orders=%d batches=%d peak_mb=%.1f small_peak_mb=%.1f seconds=%.1f\n",
+				"\nLARGE: orders=%d batches=%d peak_mb=%.1f small_peak_mb=%.1f seconds=%.1f growth_mb=%.1f small_growth_mb=%.1f\n",
 				$expected,
 				$large['batches'],
 				$large['peak'] / MB_IN_BYTES,
 				$small['peak'] / MB_IN_BYTES,
-				$large['seconds']
+				$large['seconds'],
+				( $large['peak'] - $large['start'] ) / MB_IN_BYTES,
+				( $small['peak'] - $small['start'] ) / MB_IN_BYTES
 			)
 		);
 	}
@@ -87,7 +94,7 @@ class LargeExportTest extends WP_UnitTestCase {
 	 * Export all orders with the default profile, one queued batch at a time.
 	 *
 	 * @param array<string, mixed> $overrides Filters on top of the profile's.
-	 * @return array{written: int, lines: int, batches: int, biggest: int, peak: int, seconds: float}
+	 * @return array{written: int, lines: int, batches: int, biggest: int, start: int, peak: int, seconds: float}
 	 */
 	private function export( array $overrides = array() ): array {
 		wp_cache_flush();
@@ -109,6 +116,7 @@ class LargeExportTest extends WP_UnitTestCase {
 		$last    = 0;
 		$started = microtime( true );
 		memory_reset_peak_usage();
+		$start = memory_get_usage( true );
 		while ( 'running' === ExportJob::status( $id )['status'] ) {
 			as_unschedule_all_actions( ExportJob::HOOK, array( $id ), ExportJob::GROUP );
 			ExportJob::run_batch( $id );
@@ -135,6 +143,7 @@ class LargeExportTest extends WP_UnitTestCase {
 			'lines'   => $rows,
 			'batches' => $batches,
 			'biggest' => $biggest,
+			'start'   => $start,
 			'peak'    => $peak,
 			'seconds' => $seconds,
 		);
