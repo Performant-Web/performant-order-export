@@ -72,7 +72,7 @@ final class Download {
 		}
 
 		$path = Files::path_for( $file_id );
-		if ( null === $path || ! self::is_live( $path ) ) {
+		if ( null === $path || ! self::is_served( $file_id ) || ! self::is_live( $path ) ) {
 			self::refuse( 404, self::EXPIRED );
 		}
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Streamed in pieces, see above.
@@ -82,7 +82,7 @@ final class Download {
 		}
 
 		nocache_headers();
-		foreach ( self::headers() as $line ) {
+		foreach ( self::headers( $file_id ) as $line ) {
 			if ( ! headers_sent() ) {
 				header( $line );
 			}
@@ -93,19 +93,31 @@ final class Download {
 	}
 
 	/**
-	 * The response headers for a CSV download. The file name carries the site and the time of the download.
+	 * The response headers for a download; the file's type comes from its id. The file name carries the
+	 * site and the time of the download.
 	 *
+	 * @param string $file_id The file's name; empty reads as a CSV.
 	 * @return string[]
 	 */
-	public static function headers(): array {
+	public static function headers( string $file_id = '' ): array {
+		$xlsx = str_ends_with( $file_id, '.xlsx.php' );
 		$site = sanitize_title( get_bloginfo( 'name' ) );
-		$name = sprintf( 'orders-%s-%s.csv', '' === $site ? 'store' : $site, current_time( 'Y-m-d-His' ) );
+		$name = sprintf( 'orders-%s-%s.%s', '' === $site ? 'store' : $site, current_time( 'Y-m-d-His' ), $xlsx ? 'xlsx' : 'csv' );
 		return array(
-			'Content-Type: text/csv; charset=utf-8',
+			$xlsx ? 'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'Content-Type: text/csv; charset=utf-8',
 			sprintf( 'Content-Disposition: attachment; filename="%s"', $name ),
 			'X-Content-Type-Options: nosniff',
 			'Cache-Control: private, no-store',
 		);
+	}
+
+	/**
+	 * Whether the id is a finished export; working files (.rows, .totals) are never served.
+	 *
+	 * @param string $file_id The file's name.
+	 */
+	private static function is_served( string $file_id ): bool {
+		return 1 === preg_match( '/\.(?:csv|xlsx)\.php\z/', $file_id );
 	}
 
 	/**

@@ -42,7 +42,7 @@ final class Files {
 	/**
 	 * The only names the folder holds.
 	 */
-	private const NAME_PATTERN = '/^export-\d{4}-\d{2}-\d{2}-[0-9a-f]{32}(?:\.csv|\.totals)\.php\z/';
+	private const NAME_PATTERN = '/^export-\d{4}-\d{2}-\d{2}-[0-9a-f]{32}(?:\.csv|\.xlsx|\.totals|\.rows)\.php\z/';
 
 	private const HTACCESS = "# Export files are served only through the plugin's authenticated download.\n"
 		. "<IfModule mod_authz_core.c>\n\tRequire all denied\n</IfModule>\n"
@@ -59,9 +59,25 @@ final class Files {
 
 	/**
 	 * A new random file id (its name).
+	 *
+	 * @param string $format `csv` or `xlsx`; anything else is `csv`.
 	 */
-	public static function new_id(): string {
-		return 'export-' . gmdate( 'Y-m-d' ) . '-' . bin2hex( random_bytes( 16 ) ) . '.csv.php';
+	public static function new_id( string $format = 'csv' ): string {
+		$ext = 'xlsx' === $format ? 'xlsx' : 'csv';
+		return 'export-' . gmdate( 'Y-m-d' ) . '-' . bin2hex( random_bytes( 16 ) ) . '.' . $ext . '.php';
+	}
+
+	/**
+	 * The name of an Excel export's working file, which holds its sheet rows until the workbook is packaged.
+	 *
+	 * @param string $id An export file's id from new_id( 'xlsx' ).
+	 * @return string|null Null for a CSV id or a name that is not ours.
+	 */
+	public static function rows_id( string $id ): ?string {
+		if ( null === self::path_for( $id ) || ! str_ends_with( $id, '.xlsx.php' ) ) {
+			return null;
+		}
+		return substr( $id, 0, -strlen( '.xlsx.php' ) ) . '.rows.php';
 	}
 
 	/**
@@ -71,10 +87,10 @@ final class Files {
 	 * @return string|null Null when the id is not one of our names.
 	 */
 	public static function totals_id( string $id ): ?string {
-		if ( null === self::path_for( $id ) || ! str_ends_with( $id, '.csv.php' ) ) {
+		if ( null === self::path_for( $id ) || 1 !== preg_match( '/\.(?:csv|xlsx)\.php\z/', $id ) ) {
 			return null;
 		}
-		return substr( $id, 0, -strlen( '.csv.php' ) ) . '.totals.php';
+		return preg_replace( '/\.(?:csv|xlsx)\.php\z/', '.totals.php', $id );
 	}
 
 	/**

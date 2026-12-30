@@ -209,4 +209,16 @@ class ProfilesTest extends WP_UnitTestCase {
 		$this->assertIsArray( get_option( Profiles::OPTION ) );
 		$this->assertArrayNotHasKey( Profiles::OPTION, wp_load_alloptions() );
 	}
+
+	public function test_the_file_format_defaults_to_csv_and_xlsx_round_trips() {
+		$this->assertSame( 'csv', $this->profile( 'Old' )->format() );
+		$this->assertSame( 'csv', $this->profile( 'Pdf', array( 'file' => array( 'format' => 'pdf' ) ) )->format() );
+		$this->assertSame( 'csv', Profile::starter()->format() );
+
+		$saved    = Profiles::save( $this->profile( 'Sheet', array( 'file' => array( 'format' => 'xlsx' ) ) ) );
+		$reloaded = Profiles::get( $saved->id() );
+		$this->assertSame( 'xlsx', $reloaded->format() );
+		$this->assertSame( 'xlsx', $reloaded->to_array()['file']['format'] );
+		$this->assertArrayNotHasKey( 'format', $reloaded->file() );
+	}
 }
