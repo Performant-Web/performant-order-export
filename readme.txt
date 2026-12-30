@@ -1,4 +1,5 @@
 === Performant Order Export for WooCommerce ===
+Contributors: performantweb
 Tags: woocommerce, order export, csv, export orders, bookkeeping
 Requires at least: 6.8
 Tested up to: 7.2
