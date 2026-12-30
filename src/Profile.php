@@ -49,7 +49,7 @@ final class Profile {
 		/**
 		 * CsvWriter options.
 		 *
-		 * @var array{delimiter: string, bom: bool, eol: string}
+		 * @var array{delimiter: string, bom: bool, eol: string, format: string}
 		 */
 		private array $file
 	) {}
@@ -68,8 +68,19 @@ final class Profile {
 			self::clean_columns( is_array( $data['columns'] ?? null ) ? $data['columns'] : array() ),
 			Rows::layout( is_array( $data['layout'] ?? null ) ? $data['layout'] : array() ),
 			self::clean_filters( is_array( $data['filters'] ?? null ) ? $data['filters'] : array() ),
-			CsvWriter::options( is_array( $data['file'] ?? null ) ? $data['file'] : array() )
+			self::clean_file( is_array( $data['file'] ?? null ) ? $data['file'] : array() )
 		);
+	}
+
+	/**
+	 * The file options: CsvWriter's, plus the format (`csv` or `xlsx`; anything else is `csv`).
+	 *
+	 * @param array<string, mixed> $file As stored or posted.
+	 * @return array{delimiter: string, bom: bool, eol: string, format: string}
+	 */
+	private static function clean_file( array $file ): array {
+		$format = $file['format'] ?? 'csv';
+		return CsvWriter::options( $file ) + array( 'format' => 'xlsx' === $format ? 'xlsx' : 'csv' );
 	}
 
 	/**
@@ -93,7 +104,7 @@ final class Profile {
 	/**
 	 * The profile as stored.
 	 *
-	 * @return array{id: string, name: string, columns: list<array{key: string, label: string}>, layout: array<string, string>, filters: array<string, mixed>, file: array{delimiter: string, bom: bool, eol: string}}
+	 * @return array{id: string, name: string, columns: list<array{key: string, label: string}>, layout: array<string, string>, filters: array<string, mixed>, file: array{delimiter: string, bom: bool, eol: string, format: string}}
 	 */
 	public function to_array(): array {
 		return array(
@@ -184,7 +195,14 @@ final class Profile {
 	 * @return array{delimiter: string, bom: bool, eol: string}
 	 */
 	public function file(): array {
-		return $this->file;
+		return CsvWriter::options( $this->file );
+	}
+
+	/**
+	 * The file format: `csv` or `xlsx`.
+	 */
+	public function format(): string {
+		return $this->file['format'];
 	}
 
 	/**

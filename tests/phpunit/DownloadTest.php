@@ -222,4 +222,40 @@ class DownloadTest extends WP_UnitTestCase {
 			$message
 		);
 	}
+
+	public function test_headers_for_an_excel_file(): void {
+		$headers = Download::headers( Files::new_id( 'xlsx' ) );
+
+		$this->assertContains( 'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', $headers );
+		$this->assertMatchesRegularExpression(
+			'/filename="orders-[a-z0-9-]+-\d{4}-\d{2}-\d{2}-\d{6}\.xlsx"/',
+			implode( '', preg_grep( '/^Content-Disposition: /', $headers ) )
+		);
+	}
+
+	public function test_an_excel_file_is_streamed_after_the_stub(): void {
+		wp_set_current_user( $this->capable_user()->ID );
+		$id     = Files::new_id( 'xlsx' );
+		$handle = Files::open( $id );
+		$this->assertIsResource( $handle );
+		fwrite( $handle, "PK\x03\x04zipbytes" );
+		fclose( $handle );
+
+		[ $status, $body ] = $this->request( $id, wp_create_nonce( 'perfexport_download_' . $id ) );
+
+		$this->assertSame( 200, $status );
+		$this->assertSame( "PK\x03\x04zipbytes", $body );
+	}
+
+	public function test_a_rows_working_file_is_never_served(): void {
+		wp_set_current_user( $this->capable_user()->ID );
+		$xlsx = Files::new_id( 'xlsx' );
+		$rows = (string) Files::rows_id( $xlsx );
+		$this->assertIsResource( Files::open( $rows ) );
+
+		[ $status, $message ] = $this->request( $rows, wp_create_nonce( 'perfexport_download_' . $rows ) );
+
+		$this->assertSame( 404, $status );
+		$this->assertSame( 'This export has expired or was deleted. Exports are kept for 24 hours.', $message );
+	}
 }

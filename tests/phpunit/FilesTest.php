@@ -156,4 +156,46 @@ class FilesTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( $blocker . '/uploads/performant-order-export', $result->get_error_message() );
 		$this->assertStringContainsString( 'Make wp-content/uploads writable by the web server', $result->get_error_message() );
 	}
+
+	public function test_xlsx_ids_and_their_working_files() {
+		$xlsx = Files::new_id( 'xlsx' );
+		$this->assertMatchesRegularExpression( '/^export-\d{4}-\d{2}-\d{2}-[0-9a-f]{32}\.xlsx\.php$/', $xlsx );
+		$base = substr( $xlsx, 0, -strlen( '.xlsx.php' ) );
+		$this->assertSame( $base . '.rows.php', Files::rows_id( $xlsx ) );
+		$this->assertSame( $base . '.totals.php', Files::totals_id( $xlsx ) );
+
+		$csv = Files::new_id();
+		$this->assertNull( Files::rows_id( $csv ) );
+		$this->assertNotNull( Files::totals_id( $csv ) );
+		$this->assertNull( Files::rows_id( 'nope.xlsx.php' ) );
+		$this->assertNull( Files::totals_id( 'nope.xlsx.php' ) );
+	}
+
+	public function test_path_for_refuses_xlsx_without_php_and_zip() {
+		$hex = str_repeat( 'a', 32 );
+		$this->assertNull( Files::path_for( "export-2026-01-01-$hex.xlsx" ) );
+		$this->assertNull( Files::path_for( "export-2026-01-01-$hex.zip.php" ) );
+		$this->assertNotNull( Files::path_for( "export-2026-01-01-$hex.xlsx.php" ) );
+	}
+
+	public function test_prune_deletes_old_xlsx_and_rows_files_and_keeps_recent_ones() {
+		$now  = time();
+		$old  = array(
+			$this->touch_file( 'export-2026-01-01-' . str_repeat( 'a', 32 ) . '.xlsx.php', $now - 25 * HOUR_IN_SECONDS ),
+			$this->touch_file( 'export-2026-01-01-' . str_repeat( 'a', 32 ) . '.rows.php', $now - 25 * HOUR_IN_SECONDS ),
+		);
+		$kept = array(
+			$this->touch_file( 'export-2026-01-02-' . str_repeat( 'b', 32 ) . '.xlsx.php', $now - HOUR_IN_SECONDS ),
+			$this->touch_file( 'export-2026-01-02-' . str_repeat( 'b', 32 ) . '.rows.php', $now - HOUR_IN_SECONDS ),
+		);
+
+		$this->assertSame( 2, Files::prune( $now ) );
+		clearstatcache();
+		foreach ( $old as $path ) {
+			$this->assertFileDoesNotExist( $path );
+		}
+		foreach ( $kept as $path ) {
+			$this->assertFileExists( $path );
+		}
+	}
 }
