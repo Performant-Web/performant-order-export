@@ -496,4 +496,207 @@ class ExportJobTest extends WP_UnitTestCase {
 		$this->assertSame( 220, ExportJob::status( $id )['written'] );
 		$this->assertLessThanOrEqual( 1.1 * $peak[20], $peak[200], sprintf( 'Peak: %d vs %d bytes.', $peak[20], $peak[200] ) );
 	}
+
+	/**
+	 * An Excel profile with the given column keys and layout.
+	 *
+	 * @param string[]             $keys   Column keys.
+	 * @param array<string, mixed> $layout Rows layout.
+	 */
+	private function xlsx_profile( array $keys = array( 'order_number', 'date_created', 'total' ), array $layout = array() ): Profile {
+		return Profile::from_array(
+			array(
+				'name'    => 'Excel',
+				'columns' => $keys,
+				'layout'  => $layout,
+				'file'    => array( 'format' => 'xlsx' ),
+			)
+		);
+	}
+
+	/**
+	 * The sheet XML of a finished Excel job's workbook.
+	 *
+	 * @param string $id The job id.
+	 */
+	private function sheet( string $id ): string {
+		$path = (string) Files::path_for( ExportJob::status( $id )['file_id'] );
+		$temp = (string) wp_tempnam( 'perfexport-test' );
+		file_put_contents( $temp, substr( (string) file_get_contents( $path ), strlen( Files::STUB ) ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$zip = new \ZipArchive();
+		$this->assertTrue( $zip->open( $temp ) );
+		$xml = (string) $zip->getFromName( 'xl/worksheets/sheet1.xml' );
+		$zip->close();
+		wp_delete_file( $temp );
+		return $xml;
+	}
+
+	/**
+	 * Working files left in the exports folder.
+	 *
+	 * @return string[]
+	 */
+	private function rows_files(): array {
+		return (array) glob( Files::dir() . '/*.rows.php' );
+	}
+
+	public function test_an_excel_job_in_batches_has_the_csv_header_and_the_typed_rows(): void {
+		if ( ! \Performant\OrderExport\XlsxWriter::available() ) {
+			$this->markTestSkipped( 'The zip extension is missing.' );
+		}
+		Orders::create();
+		add_filter( 'perfexport_batch_size', static fn(): int => 2 );
+		$keys = array( 'order_number', 'tax_rate:all', 'date_created', 'total' );
+
+		$csv = $this->start( $this->profile( $keys ) );
+		$this->run_batches( $csv );
+		$header = str_getcsv( $this->lines( $csv )[0], ',', '"', '\\' );
+		ExportJob::cancel( $csv );
+
+		$profile = $this->xlsx_profile( $keys );
+		$id      = $this->start( $profile );
+		$this->assertGreaterThan( 1, $this->run_batches( $id ) );
+		$status = ExportJob::status( $id );
+		$this->assertSame( 'done', $status['status'], $status['error'] );
+		$this->assertStringEndsWith( '.xlsx.php', $status['file_id'] );
+		$this->assertSame( array(), $this->rows_files() );
+
+		$sheet = $this->sheet( $id );
+		$cells = '';
+		foreach ( $header as $index => $label ) {
+			$cells .= '<c r="' . chr( 65 + $index ) . '1" t="inlineStr"><is><t xml:space="preserve">' . htmlspecialchars( $label, ENT_QUOTES | ENT_XML1 ) . '</t></is></c>';
+		}
+		$this->assertStringContainsString( '<row r="1">' . $cells . '</row>', $sheet );
+
+		$writer   = new \Performant\OrderExport\XlsxWriter();
+		$handle   = fopen( 'php://memory', 'w+' ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$state    = \Performant\OrderExport\ExportColumns::columns_state( $profile );
+		$expected = '';
+		foreach ( \Performant\OrderExport\Query::page( $profile->filters(), 0, 1000, 0 ) as $order_id ) {
+			$order = wc_get_order( $order_id );
+			\Performant\OrderExport\ExportColumns::note_rates( $order, $state );
+			foreach ( \Performant\OrderExport\Rows::for_order( $order, \Performant\OrderExport\ExportColumns::keys( $state ), $profile->layout(), true ) as $row ) {
+				$writer->write_row( $handle, $row );
+			}
+		}
+		rewind( $handle );
+		$expected = (string) stream_get_contents( $handle );
+		$this->assertStringContainsString( '<row r="2">', $expected );
+		$this->assertStringContainsString( ' s="1"', $expected );
+		$this->assertStringContainsString( $expected . '</sheetData>', $sheet );
+	}
+
+	public function test_an_excel_summary_job_has_one_row_per_product_and_currency(): void {
+		if ( ! \Performant\OrderExport\XlsxWriter::available() ) {
+			$this->markTestSkipped( 'The zip extension is missing.' );
+		}
+		$orders = Orders::create();
+		add_filter( 'perfexport_batch_size', static fn(): int => 2 );
+		$id = $this->start( $this->xlsx_profile( array( 'order_number' ), array( 'per' => 'summary' ) ) );
+		$this->run_batches( $id );
+		$this->assertSame( 'done', ExportJob::status( $id )['status'] );
+
+		$summary = new Summary();
+		foreach ( $orders as $order ) {
+			if ( in_array( 'wc-' . $order->get_status(), \Performant\OrderExport\Query::default_statuses(), true ) ) {
+				$summary->add_order( wc_get_order( $order->get_id() ) );
+			}
+		}
+		$writer = new \Performant\OrderExport\XlsxWriter();
+		$handle = fopen( 'php://memory', 'w+' ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		foreach ( $summary->rows( array(), true ) as $row ) {
+			$writer->write_row( $handle, $row );
+		}
+		rewind( $handle );
+		$this->assertStringContainsString( (string) stream_get_contents( $handle ) . '</sheetData>', $this->sheet( $id ) );
+		$this->assertSame( array(), $this->rows_files() );
+		$this->assertSame( array(), $this->totals_files() );
+	}
+
+	public function test_cancelling_an_excel_job_leaves_no_file(): void {
+		if ( ! \Performant\OrderExport\XlsxWriter::available() ) {
+			$this->markTestSkipped( 'The zip extension is missing.' );
+		}
+		Orders::create();
+		add_filter( 'perfexport_batch_size', static fn(): int => 2 );
+		$id   = $this->start( $this->xlsx_profile() );
+		$file = (string) Files::path_for( (string) ExportJob::latest()['file_id'] );
+		$this->batch( $id );
+		$this->assertNotSame( array(), $this->rows_files() );
+
+		ExportJob::cancel( $id );
+		$this->assertFileDoesNotExist( $file );
+		$this->assertSame( array(), $this->rows_files() );
+	}
+
+	public function test_excel_start_without_zip_is_refused_and_creates_no_file(): void {
+		$property = new \ReflectionProperty( \Performant\OrderExport\XlsxWriter::class, 'zip_class' );
+		$property->setValue( null, 'Performant\\OrderExport\\Tests\\NoSuchZipArchive' );
+		try {
+			$before = (array) glob( Files::dir() . '/*' );
+			$result = ExportJob::start( $this->xlsx_profile(), array(), 1 );
+			$this->assertInstanceOf( \WP_Error::class, $result );
+			$this->assertSame( 'perfexport_no_zip', $result->get_error_code() );
+			$this->assertSame( $before, (array) glob( Files::dir() . '/*' ) );
+			$this->assertNull( ExportJob::current() );
+		} finally {
+			$property->setValue( null, 'ZipArchive' );
+		}
+	}
+
+	public function test_an_excel_row_overflow_fails_the_job_and_leaves_no_file(): void {
+		if ( ! \Performant\OrderExport\XlsxWriter::available() ) {
+			$this->markTestSkipped( 'The zip extension is missing.' );
+		}
+		$this->make_orders( 2 );
+		$id   = $this->start( $this->xlsx_profile() );
+		$file = (string) Files::path_for( (string) ExportJob::latest()['file_id'] );
+
+		$state         = get_option( 'perfexport_job_' . $id );
+		$state['rows'] = 1048575;
+		update_option( 'perfexport_job_' . $id, $state, false );
+
+		$this->batch( $id );
+		$status = ExportJob::status( $id );
+		$this->assertSame( 'failed', $status['status'] );
+		$this->assertSame( 'Excel sheets hold at most 1,048,576 rows. Export a shorter date range, or choose CSV.', $status['error'] );
+		$this->assertFileDoesNotExist( $file );
+		$this->assertSame( array(), $this->rows_files() );
+	}
+
+	public function test_peak_memory_of_an_excel_export_of_400_orders_is_within_10_percent_of_40(): void {
+		if ( ! function_exists( 'memory_reset_peak_usage' ) ) {
+			$this->markTestSkipped( 'memory_reset_peak_usage() needs PHP 8.2.' );
+		}
+		if ( ! \Performant\OrderExport\XlsxWriter::available() ) {
+			$this->markTestSkipped( 'The zip extension is missing.' );
+		}
+		$this->make_orders( 400 );
+		$peak = array();
+		foreach ( array( 40, 400 ) as $count ) {
+			add_filter( 'perfexport_batch_size', static fn(): int => 200 );
+			$id = $this->start( $this->xlsx_profile( array( 'order_number', 'total' ), array() ) );
+			$this->limit_to( $id, $count );
+			memory_reset_peak_usage();
+			$this->run_batches( $id );
+			$peak[ $count ] = memory_get_peak_usage();
+			$this->assertSame( 'done', ExportJob::status( $id )['status'] );
+			remove_all_filters( 'perfexport_batch_size' );
+		}
+		$this->assertLessThanOrEqual( 1.1 * $peak[40], $peak[400], sprintf( 'Peak: %d vs %d bytes.', $peak[40], $peak[400] ) );
+	}
+
+	/**
+	 * Make a started job read only its first $count orders.
+	 *
+	 * @param string $id    The job id.
+	 * @param int    $count How many.
+	 */
+	private function limit_to( string $id, int $count ): void {
+		$state = get_option( 'perfexport_job_' . $id );
+		$ids   = \Performant\OrderExport\Query::page( $state['filters'], 0, $count, 0 );
+
+		$state['filters']['order_ids'] = $ids;
+		update_option( 'perfexport_job_' . $id, $state, false );
+	}
 }

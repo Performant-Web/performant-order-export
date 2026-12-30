@@ -51,11 +51,11 @@ final class ExportJob {
 			return new WP_Error( 'perfexport_bad_filters', $e->getMessage() );
 		}
 
-		$file_id = Files::new_id();
-		$handle  = Files::open( $file_id );
-		if ( is_wp_error( $handle ) ) {
-			return $handle;
+		$format = $profile->format();
+		if ( 'xlsx' === $format && ! XlsxWriter::available() ) {
+			return new WP_Error( 'perfexport_no_zip', __( "Excel export needs PHP's zip extension (ZipArchive). Choose CSV in the profile, or ask your host to enable it.", 'performant-order-export-for-woocommerce' ) );
 		}
+		$file_id = Files::new_id( $format );
 
 		$state = ExportColumns::columns_state( $profile ) + array(
 			'status'   => 'running',
@@ -66,6 +66,7 @@ final class ExportJob {
 			'read'     => 0,
 			'last_id'  => 0,
 			'file_id'  => $file_id,
+			'format'   => $format,
 			'summary'  => 'summary' === Rows::layout( $profile->layout() )['per'],
 			'user_id'  => $user_id,
 			'started'  => time(),
@@ -73,12 +74,9 @@ final class ExportJob {
 			'error'    => '',
 		);
 
-		try {
-			( new CsvWriter( $profile->file() ) )->write_header( $handle, $state['summary'] ? Summary::header() : ExportColumns::labels( $state ) );
-		} catch ( \RuntimeException $e ) {
-			return new WP_Error( 'perfexport_write_failed', $e->getMessage() );
-		} finally {
-			fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Our stream from Files::open().
+		$opened = BatchWriter::open( $state );
+		if ( is_wp_error( $opened ) ) {
+			return $opened;
 		}
 
 		$id = bin2hex( random_bytes( 16 ) );
@@ -101,7 +99,7 @@ final class ExportJob {
 		try {
 			$more = BatchWriter::write_batch( $state );
 		} catch ( \Throwable $e ) {
-			self::fail( $id, $state, $e->getMessage() );
+			self::fail( $id, $state, BatchWriter::failure_message( $e ) );
 			return;
 		}
 		if ( $more ) {
@@ -201,8 +199,8 @@ final class ExportJob {
 		$state['status']   = 'failed';
 		$state['error']    = $message;
 		$state['finished'] = time();
-		if ( ! empty( $state['summary'] ) ) {
-			// A summary has nothing worth keeping before its rows are written.
+		if ( ! empty( $state['summary'] ) || 'xlsx' === ( $state['format'] ?? 'csv' ) ) {
+			// A summary or a workbook has nothing worth keeping before it is packaged.
 			BatchWriter::discard( $state );
 		}
 		self::save( $id, $state );
@@ -243,15 +241,11 @@ final class ExportJob {
 	 */
 	private static function finish( string $id, array $state ): void {
 		try {
-			if ( ! empty( $state['summary'] ) ) {
-				BatchWriter::finish_summary( $state );
-			} elseif ( $state['extra'] ) {
-				ExportColumns::rewrite_header( $state );
-			}
+			BatchWriter::finish_file( $state );
 			$state['status'] = 'done';
 		} catch ( \Throwable $e ) {
 			$state['status'] = 'failed';
-			$state['error']  = $e->getMessage();
+			$state['error']  = BatchWriter::failure_message( $e );
 		}
 		$state['finished'] = time();
 		self::save( $id, $state );

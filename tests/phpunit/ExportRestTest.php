@@ -356,4 +356,25 @@ class ExportRestTest extends WP_UnitTestCase {
 		$this->run_batches( $id );
 		$this->assertSame( 1, ExportJob::status( $id )['written'] );
 	}
+
+	public function test_starting_an_excel_profile_without_zip_is_a_400(): void {
+		Profiles::save(
+			Profile::from_array(
+				array(
+					'name'    => 'Excel',
+					'columns' => array( 'order_number' ),
+					'file'    => array( 'format' => 'xlsx' ),
+				)
+			)
+		);
+		$property = new \ReflectionProperty( \Performant\OrderExport\XlsxWriter::class, 'zip_class' );
+		$property->setValue( null, 'Performant\\OrderExport\\Tests\\NoSuchZipArchive' );
+		try {
+			$response = $this->request( 'POST', '/exports', array( 'profile' => 'excel' ) );
+		} finally {
+			$property->setValue( null, 'ZipArchive' );
+		}
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perfexport_no_zip', $response->get_data()['code'] );
+	}
 }
