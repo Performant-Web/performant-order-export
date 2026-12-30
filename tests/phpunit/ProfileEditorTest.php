@@ -12,6 +12,7 @@ use Performant\OrderExport\Admin\ProfileActions;
 use Performant\OrderExport\Columns;
 use Performant\OrderExport\Profile;
 use Performant\OrderExport\Profiles;
+use Performant\OrderExport\XlsxWriter;
 use RuntimeException;
 use WP_UnitTestCase;
 
@@ -262,6 +263,98 @@ class ProfileEditorTest extends WP_UnitTestCase {
 			$saved->file()
 		);
 		$this->assertSame( array( 'statuses' => array( 'wc-completed' ) ), $saved->filters() );
+	}
+
+	private function zip_class( string $name ): void {
+		$property = new \ReflectionProperty( XlsxWriter::class, 'zip_class' );
+		$property->setAccessible( true );
+		$property->setValue( null, $name );
+	}
+
+	private function render_editor( string $profile = '' ): string {
+		$this->as_admin();
+		if ( '' !== $profile ) {
+			$_GET['profile'] = $profile;
+		}
+		return $this->render();
+	}
+
+	public function test_the_format_row_renders_with_csv_checked_for_the_starter(): void {
+		$html = $this->render_editor();
+		$this->assertStringContainsString( 'id="perfexport-file-format"', $html );
+		$this->assertMatchesRegularExpression( '/name="file\[format\]" value="csv" checked/', $html );
+		$this->assertMatchesRegularExpression( '/name="file\[format\]" value="xlsx"(?! checked)/', $html );
+		$this->assertDoesNotMatchRegularExpression( '/id="perfexport-file-delimiter" hidden/', $html );
+	}
+
+	public function test_saving_excel_keeps_the_csv_options_and_renders_them_hidden(): void {
+		$this->as_admin();
+		$this->post_save(
+			array(
+				'name' => 'Excel one',
+				'pick' => array( 'order_number' ),
+				'file' => array(
+					'format'    => 'xlsx',
+					'delimiter' => ';',
+					'eol'       => 'lf',
+					'bom'       => '1',
+				),
+			)
+		);
+		$saved = Profiles::get( 'excel-one' );
+		$this->assertNotNull( $saved );
+		$this->assertSame( 'xlsx', $saved->format() );
+		$this->assertSame( ';', $saved->file()['delimiter'] );
+		$this->assertSame( "\n", $saved->file()['eol'] );
+		$this->assertTrue( $saved->file()['bom'] );
+
+		$html = $this->render_editor( 'excel-one' );
+		foreach ( array( 'file-delimiter', 'file-eol', 'file-bom', 'layout-decimal', 'layout-date_format' ) as $id ) {
+			$this->assertStringContainsString( 'id="perfexport-' . $id . '" hidden', $html );
+		}
+		$this->assertDoesNotMatchRegularExpression( '/id="perfexport-file-excel-note" class="description" hidden/', $html );
+	}
+
+	public function test_an_unknown_format_is_csv(): void {
+		$this->as_admin();
+		$this->post_save(
+			array(
+				'name' => 'Odd',
+				'pick' => array( 'order_number' ),
+				'file' => array( 'format' => 'pdf' ),
+			)
+		);
+		$this->assertSame( 'csv', Profiles::get( 'odd' )->format() );
+	}
+
+	public function test_without_the_zip_extension_excel_is_not_offered_and_the_line_appears(): void {
+		$this->zip_class( 'Performant\\OrderExport\\Tests\\NoSuchZipArchive' );
+		try {
+			$html = $this->render_editor();
+		} finally {
+			$this->zip_class( 'ZipArchive' );
+		}
+		$this->assertStringNotContainsString( 'value="xlsx"', $html );
+		$this->assertStringContainsString( 'Excel needs PHP&#039;s zip extension (ZipArchive), which this server doesn&#039;t have. Ask your host to enable it.', $html );
+	}
+
+	public function test_an_excel_profile_without_zip_keeps_its_format(): void {
+		$this->as_admin();
+		$this->post_save(
+			array(
+				'name' => 'Kept',
+				'pick' => array( 'order_number' ),
+				'file' => array( 'format' => 'xlsx' ),
+			)
+		);
+		$this->zip_class( 'Performant\\OrderExport\\Tests\\NoSuchZipArchive' );
+		try {
+			$html = $this->render_editor( 'kept' );
+		} finally {
+			$this->zip_class( 'ZipArchive' );
+		}
+		$this->assertStringContainsString( 'name="file[format]" value="xlsx"', $html );
+		$this->assertStringContainsString( 'perfexport-file-nozip', $html );
 	}
 
 	public function test_an_unticked_column_is_dropped_from_the_list(): void {

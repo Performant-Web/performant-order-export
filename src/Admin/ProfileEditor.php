@@ -64,9 +64,10 @@ final class ProfileEditor {
 				self::chosen( $profile );
 				echo '</div>';
 				echo '<h2>' . esc_html__( 'Layout', 'performant-order-export-for-woocommerce' ) . '</h2>';
-				ProfileOptions::layout( $profile->layout() );
+				ProfileOptions::layout( $profile->layout(), 'xlsx' === $profile->format() );
 				echo '<h2>' . esc_html__( 'File', 'performant-order-export-for-woocommerce' ) . '</h2>';
-				ProfileOptions::file( $profile->file() );
+				ProfileOptions::file( $profile->file() + array( 'format' => $profile->format() ) );
+				ProfileOptions::excel_note( 'xlsx' === $profile->format() );
 				echo '<h2>' . esc_html__( 'Saved filters', 'performant-order-export-for-woocommerce' ) . '</h2>';
 				echo '<table class="form-table" role="presentation"><tbody>';
 				FilterRows::render( self::filters( $profile ) );

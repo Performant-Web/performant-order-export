@@ -140,6 +140,7 @@ final class ProfileActions {
 					'delimiter' => 'tab' === ( $file['delimiter'] ?? '' ) ? "\t" : ( $file['delimiter'] ?? ',' ),
 					'eol'       => 'lf' === ( $file['eol'] ?? '' ) ? "\n" : "\r\n",
 					'bom'       => ! empty( $file['bom'] ),
+					'format'    => 'xlsx' === ( $file['format'] ?? '' ) ? 'xlsx' : 'csv',
 				),
 			)
 		);
