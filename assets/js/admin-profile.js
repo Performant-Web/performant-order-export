@@ -176,6 +176,33 @@
 		showLayout();
 	}
 
+	// Excel has no delimiter, line endings, BOM, decimal separator or date format: hide them, keep their values.
+	const format = document.getElementById( 'perfexport-file-format' );
+	const excelNote = document.getElementById( 'perfexport-file-excel-note' );
+	const csvOnly = [
+		'perfexport-file-delimiter',
+		'perfexport-file-eol',
+		'perfexport-file-bom',
+		'perfexport-layout-decimal',
+		'perfexport-layout-date_format',
+	]
+		.map( ( id ) => document.getElementById( id ) )
+		.filter( Boolean );
+	function showFormat() {
+		const checked = format.querySelector( 'input[type="radio"]:checked' );
+		const excel = !! checked && checked.value === 'xlsx';
+		csvOnly.forEach( ( row ) => {
+			row.hidden = excel;
+		} );
+		if ( excelNote ) {
+			excelNote.hidden = ! excel;
+		}
+	}
+	if ( format && format.querySelector( 'input[type="radio"]' ) ) {
+		format.addEventListener( 'change', showFormat );
+		showFormat();
+	}
+
 	const del = document.getElementById( 'perfexport-delete' );
 	if ( del ) {
 		del.addEventListener( 'click', ( event ) => {

@@ -7,6 +7,8 @@
 
 namespace Performant\OrderExport\Admin;
 
+use Performant\OrderExport\XlsxWriter;
+
 /**
  * Layout and file options, the typed-key inputs and one row of "Columns in your file", kept out of
  * Admin\ProfileEditor to keep it short (SPEC F2, F3, F5).
@@ -17,8 +19,9 @@ final class ProfileOptions {
 	 * The layout radio groups, in SPEC F3's words.
 	 *
 	 * @param array<string, string> $layout The profile's layout, from Rows::layout().
+	 * @param bool                  $excel  Whether the profile's file is Excel, which hides the CSV-only choices (F11).
 	 */
-	public static function layout( array $layout ): void {
+	public static function layout( array $layout, bool $excel = false ): void {
 		$groups = array(
 			'per'              => array(
 				__( 'Rows', 'performant-order-export-for-woocommerce' ),
@@ -62,31 +65,65 @@ final class ProfileOptions {
 		foreach ( $groups as $name => $group ) {
 			// A summary has fixed rows, so the per-item and refund choices don't apply (SPEC F10).
 			$hidden = $summary && in_array( $name, array( 'order_columns_on', 'refunds' ), true );
+			// Excel stores numbers and dates as such, so the decimal separator and date format don't apply (F11).
+			$hidden = $hidden || ( $excel && in_array( $name, array( 'decimal', 'date_format' ), true ) );
 			self::radios( 'layout[' . $name . ']', $group[0], $group[1], (string) ( $layout[ $name ] ?? '' ), 'perfexport-layout-' . $name, $hidden );
 		}
 		echo '</tbody></table>';
 	}
 
 	/**
-	 * Delimiter, BOM and line endings, as CsvWriter::options() takes them.
+	 * Format, then the CSV-only delimiter, line endings and BOM, as CsvWriter::options() takes them.
 	 *
-	 * @param array{delimiter: string, bom: bool, eol: string} $file The profile's file options.
+	 * @param array{delimiter: string, bom: bool, eol: string, format?: string} $file The profile's file options.
 	 */
 	public static function file( array $file ): void {
+		$excel = 'xlsx' === ( $file['format'] ?? 'csv' );
 		echo '<table class="form-table" role="presentation"><tbody>';
+		self::format( $excel );
 		$delimiters = array(
 			','   => __( 'Comma', 'performant-order-export-for-woocommerce' ),
 			';'   => __( 'Semicolon', 'performant-order-export-for-woocommerce' ),
 			'tab' => __( 'Tab', 'performant-order-export-for-woocommerce' ),
 		);
-		self::radios( 'file[delimiter]', __( 'Delimiter', 'performant-order-export-for-woocommerce' ), $delimiters, "\t" === $file['delimiter'] ? 'tab' : $file['delimiter'], 'perfexport-file-delimiter' );
+		self::radios( 'file[delimiter]', __( 'Delimiter', 'performant-order-export-for-woocommerce' ), $delimiters, "\t" === $file['delimiter'] ? 'tab' : $file['delimiter'], 'perfexport-file-delimiter', $excel );
 		$eols = array(
 			'crlf' => __( 'Windows (CRLF)', 'performant-order-export-for-woocommerce' ),
 			'lf'   => __( 'Unix (LF)', 'performant-order-export-for-woocommerce' ),
 		);
-		self::radios( 'file[eol]', __( 'Line endings', 'performant-order-export-for-woocommerce' ), $eols, "\n" === $file['eol'] ? 'lf' : 'crlf', 'perfexport-file-eol' );
-		echo '<tr><th scope="row">' . esc_html__( 'BOM', 'performant-order-export-for-woocommerce' ) . '</th><td><label><input type="hidden" name="file[bom]" value="0" /><input type="checkbox" name="file[bom]" value="1"' . checked( $file['bom'], true, false ) . ' /> ' . esc_html__( 'Add a BOM (Excel on Windows needs it)', 'performant-order-export-for-woocommerce' ) . '</label></td></tr>';
+		self::radios( 'file[eol]', __( 'Line endings', 'performant-order-export-for-woocommerce' ), $eols, "\n" === $file['eol'] ? 'lf' : 'crlf', 'perfexport-file-eol', $excel );
+		echo '<tr id="perfexport-file-bom"' . ( $excel ? ' hidden' : '' ) . '><th scope="row">' . esc_html__( 'BOM', 'performant-order-export-for-woocommerce' ) . '</th><td><label><input type="hidden" name="file[bom]" value="0" /><input type="checkbox" name="file[bom]" value="1"' . checked( $file['bom'], true, false ) . ' /> ' . esc_html__( 'Add a BOM (Excel on Windows needs it)', 'performant-order-export-for-woocommerce' ) . '</label></td></tr>';
 		echo '</tbody></table>';
+	}
+
+	/**
+	 * The Format row: CSV or Excel. Without PHP's zip extension Excel isn't offered and the screen says
+	 * why; a profile already saved as Excel keeps its format in a hidden field (SPEC F11).
+	 *
+	 * @param bool $excel Whether the profile's format is Excel.
+	 */
+	private static function format( bool $excel ): void {
+		$csv = __( 'CSV', 'performant-order-export-for-woocommerce' );
+		if ( ! XlsxWriter::available() ) {
+			echo '<tr id="perfexport-file-format"><th scope="row">' . esc_html__( 'Format', 'performant-order-export-for-woocommerce' ) . '</th><td>';
+			echo '<input type="hidden" name="file[format]" value="' . ( $excel ? 'xlsx' : 'csv' ) . '" />';
+			echo '<p id="perfexport-file-nozip">' . esc_html__( "Excel needs PHP's zip extension (ZipArchive), which this server doesn't have. Ask your host to enable it.", 'performant-order-export-for-woocommerce' ) . '</p></td></tr>';
+			return;
+		}
+		$options = array(
+			'csv'  => $csv,
+			'xlsx' => __( 'Excel (.xlsx)', 'performant-order-export-for-woocommerce' ),
+		);
+		self::radios( 'file[format]', __( 'Format', 'performant-order-export-for-woocommerce' ), $options, $excel ? 'xlsx' : 'csv', 'perfexport-file-format' );
+	}
+
+	/**
+	 * The line under Format that explains Excel's numbers and dates; shown only for Excel.
+	 *
+	 * @param bool $excel Whether the profile's format is Excel.
+	 */
+	public static function excel_note( bool $excel ): void {
+		echo '<p id="perfexport-file-excel-note" class="description"' . ( $excel ? '' : ' hidden' ) . '>' . esc_html__( 'Excel stores amounts as numbers and dates as dates; your spreadsheet shows them in its own format.', 'performant-order-export-for-woocommerce' ) . '</p>';
 	}
 
 	/**
