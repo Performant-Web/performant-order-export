@@ -10,6 +10,7 @@ namespace Performant\OrderExport\Tests;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use OverflowException;
+use Performant\OrderExport\Files;
 use Performant\OrderExport\XlsxWriter;
 use RuntimeException;
 use WP_UnitTestCase;
@@ -138,5 +139,127 @@ class XlsxWriterTest extends WP_UnitTestCase {
 		$read_only = fopen( 'php://memory', 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- An in-memory stream, not a file.
 		$this->expectException( RuntimeException::class );
 		$writer->write_row( $read_only, array( 'x' ) );
+	}
+
+	/**
+	 * Write a stubbed working file of rows and return its path.
+	 *
+	 * @param int $count Rows.
+	 * @return string
+	 */
+	private function working_file( int $count ): string {
+		$path   = wp_tempnam( 'perfexport-test-rows' );
+		$writer = new XlsxWriter();
+		$handle = fopen( $path, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Test fixture.
+		fwrite( $handle, Files::STUB ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Test fixture.
+		for ( $i = 0; $i < $count; $i++ ) {
+			$writer->write_row( $handle, array( 'n' . $i, $i, 1.5 ) );
+		}
+		fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Test fixture.
+		return $path;
+	}
+
+	/**
+	 * Entries in the temp dir made by wp_tempnam, sorted.
+	 *
+	 * @return array<int, string>
+	 */
+	private function temp_entries(): array {
+		$found = glob( get_temp_dir() . 'perfexport-*' );
+		$found = is_array( $found ) ? $found : array();
+		sort( $found );
+		return $found;
+	}
+
+	public function test_package_with_stub_holds_six_parts_and_rows(): void {
+		$rows   = $this->working_file( 3 );
+		$target = wp_tempnam( 'perfexport-test-target' );
+		( new XlsxWriter() )->package( $rows, true, array( 'ID', '=SUM(A1)' ), $target, true );
+		$bytes = (string) file_get_contents( $target ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Test.
+		$this->assertStringStartsWith( Files::STUB . 'PK', $bytes );
+		$zip_path = wp_tempnam( 'perfexport-test-zip' );
+		file_put_contents( $zip_path, substr( $bytes, strlen( Files::STUB ) ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Test.
+		$zip = new \ZipArchive();
+		$this->assertTrue( $zip->open( $zip_path ) );
+		$this->assertSame( 6, $zip->count() );
+		$sheet  = (string) $zip->getFromName( 'xl/worksheets/sheet1.xml' );
+		$styles = (string) $zip->getFromName( 'xl/styles.xml' );
+		$zip->close();
+		foreach ( array( $sheet, $styles ) as $xml ) {
+			$dom = new \DOMDocument();
+			$this->assertTrue( $dom->loadXML( $xml ) );
+		}
+		$this->assertSame( 4, substr_count( $sheet, '<row ' ) );
+		$this->assertStringContainsString( '<row r="1"><c r="A1" t="inlineStr"><is><t xml:space="preserve">ID</t></is></c><c r="B1" t="inlineStr"><is><t xml:space="preserve">=SUM(A1)</t></is></c></row><row r="2">', $sheet );
+		$this->assertStringContainsString( '<row r="4">', $sheet );
+		$this->assertStringNotContainsString( '<?php', $sheet );
+		wp_delete_file( $rows );
+		wp_delete_file( $target );
+		wp_delete_file( $zip_path );
+	}
+
+	public function test_package_without_stub_starts_with_pk(): void {
+		$rows   = $this->working_file( 1 );
+		$target = wp_tempnam( 'perfexport-test-target' );
+		( new XlsxWriter() )->package( $rows, true, array( 'A' ), $target, false );
+		$this->assertStringStartsWith( 'PK', (string) file_get_contents( $target ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Test.
+		wp_delete_file( $rows );
+		wp_delete_file( $target );
+	}
+
+	public function test_package_leaves_no_temporary_files(): void {
+		$rows   = $this->working_file( 2 );
+		$target = wp_tempnam( 'perfexport-test-target' );
+		$before = $this->temp_entries();
+		( new XlsxWriter() )->package( $rows, true, array( 'A' ), $target, true );
+		$this->assertSame( $before, $this->temp_entries() );
+		wp_delete_file( $rows );
+		wp_delete_file( $target );
+	}
+
+	public function test_unwritable_target_throws_and_leaves_nothing(): void {
+		$rows   = $this->working_file( 2 );
+		$target = get_temp_dir() . 'perfexport-no-such-dir/out.xlsx';
+		$before = $this->temp_entries();
+		try {
+			( new XlsxWriter() )->package( $rows, true, array( 'A' ), $target, true );
+			$this->fail( 'Expected a RuntimeException.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( 'Could not build the Excel file.', $e->getMessage() );
+		}
+		$this->assertFileDoesNotExist( $target );
+		$this->assertSame( $before, $this->temp_entries() );
+		wp_delete_file( $rows );
+	}
+
+	public function test_missing_zip_class_is_reported(): void {
+		$property = new \ReflectionProperty( XlsxWriter::class, 'zip_class' );
+		$property->setAccessible( true );
+		$property->setValue( null, 'Perfexport_No_Such_Zip' );
+		try {
+			$this->assertFalse( XlsxWriter::available() );
+			$this->expectException( RuntimeException::class );
+			$this->expectExceptionMessage( "Excel export needs PHP's zip extension (ZipArchive)." );
+			( new XlsxWriter() )->package( '/none', false, array(), '/none', false );
+		} finally {
+			$property->setValue( null, 'ZipArchive' );
+		}
+	}
+
+	public function test_packaging_memory_is_constant(): void {
+		if ( ! function_exists( 'memory_reset_peak_usage' ) ) {
+			$this->markTestSkipped( 'memory_reset_peak_usage() needs PHP 8.2.' );
+		}
+		$peak = array();
+		foreach ( array( 200, 20000 ) as $count ) {
+			$rows   = $this->working_file( $count );
+			$target = wp_tempnam( 'perfexport-test-target' );
+			memory_reset_peak_usage();
+			( new XlsxWriter() )->package( $rows, true, array( 'A', 'B', 'C' ), $target, true );
+			$peak[ $count ] = memory_get_peak_usage( true );
+			wp_delete_file( $rows );
+			wp_delete_file( $target );
+		}
+		$this->assertLessThanOrEqual( 1.1 * $peak[200], $peak[20000], sprintf( '200: %d, 20000: %d', $peak[200], $peak[20000] ) );
 	}
 }
