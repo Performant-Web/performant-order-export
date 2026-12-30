@@ -5,5 +5,7 @@
 		"store exporter",
 		"webtoffee"
 	],
-	"allowedHosts": []
+	"allowedHosts": [
+		"schemas.openxmlformats.org"
+	]
 }
