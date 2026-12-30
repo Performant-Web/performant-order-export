@@ -16,6 +16,8 @@ use Performant\OrderExport\Query;
 use Performant\OrderExport\Files;
 use Performant\OrderExport\Rows;
 use Performant\OrderExport\Summary;
+use Performant\OrderExport\ExportJob;
+use Performant\OrderExport\XlsxWriter;
 use Performant\OrderExport\Tests\Fixtures\Orders;
 use WC_DateTime;
 use WC_Order;
@@ -520,5 +522,136 @@ class CliTest extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( 'could not be created', $this->export_error( array( 'profile' => 'Totals' ) ) );
 		$this->assertFileDoesNotExist( $this->path );
+	}
+
+	/**
+	 * Save an Excel profile named "Sheet".
+	 *
+	 * @param array<string, mixed> $layout Rows layout.
+	 */
+	private function save_excel_profile( array $layout = array() ): Profile {
+		$profile = Profile::from_array(
+			array(
+				'name'    => 'Sheet',
+				'columns' => array( 'order_number', 'date_created', 'total' ),
+				'layout'  => $layout,
+				'file'    => array( 'format' => 'xlsx' ),
+			)
+		);
+		$this->assertNotWPError( Profiles::save( $profile ) );
+		return $profile;
+	}
+
+	/**
+	 * The sheet XML of the workbook at the output path.
+	 */
+	private function cli_sheet(): string {
+		$this->assertSame( 'PK', (string) file_get_contents( $this->path, false, null, 0, 2 ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$zip = new \ZipArchive();
+		$this->assertTrue( $zip->open( $this->path ) );
+		$xml = (string) $zip->getFromName( 'xl/worksheets/sheet1.xml' );
+		$zip->close();
+		return $xml;
+	}
+
+	/**
+	 * The sheet XML the export job gives for the profile.
+	 *
+	 * @param Profile $profile The profile.
+	 */
+	private function job_sheet( Profile $profile ): string {
+		$id = ExportJob::start( $profile, array(), 1 );
+		$this->assertIsString( $id );
+		while ( 'running' === ExportJob::status( $id )['status'] ) {
+			as_unschedule_all_actions( ExportJob::HOOK, array( $id ), ExportJob::GROUP );
+			ExportJob::run_batch( $id );
+		}
+		$file = (string) Files::path_for( ExportJob::status( $id )['file_id'] );
+		$temp = (string) wp_tempnam( 'perfexport-test' );
+		file_put_contents( $temp, substr( (string) file_get_contents( $file ), strlen( Files::STUB ) ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$zip = new \ZipArchive();
+		$this->assertTrue( $zip->open( $temp ) );
+		$xml = (string) $zip->getFromName( 'xl/worksheets/sheet1.xml' );
+		$zip->close();
+		wp_delete_file( $temp );
+		wp_delete_file( $file );
+		return $xml;
+	}
+
+	/**
+	 * Temporary files a run leaves behind.
+	 *
+	 * @return string[]
+	 */
+	private function temp_files(): array {
+		return (array) glob( get_temp_dir() . 'perfexport-*' );
+	}
+
+	public function test_an_excel_profile_writes_a_workbook_with_the_jobs_rows_and_no_temp_file(): void {
+		if ( ! XlsxWriter::available() ) {
+			$this->markTestSkipped( 'The zip extension is missing.' );
+		}
+		Orders::create();
+		$profile = $this->save_excel_profile();
+		add_filter( 'perfexport_batch_size', static fn(): int => 2 );
+		$before = array_diff( $this->temp_files(), array( $this->path ) );
+
+		$this->export( array( 'profile' => 'Sheet' ) );
+
+		$this->assertSame( $this->job_sheet( $profile ), $this->cli_sheet() );
+		$this->assertStringContainsString( 'Wrote', WP_CLI::$successes[0] );
+		$this->assertSame( $before, array_values( array_diff( $this->temp_files(), array( $this->path ) ) ) );
+	}
+
+	public function test_a_summary_excel_profile_gives_the_summary_rows(): void {
+		if ( ! XlsxWriter::available() ) {
+			$this->markTestSkipped( 'The zip extension is missing.' );
+		}
+		Orders::create();
+		$profile = $this->save_excel_profile( array( 'per' => 'summary' ) );
+
+		$this->export( array( 'profile' => 'Sheet' ) );
+
+		$this->assertSame( $this->job_sheet( $profile ), $this->cli_sheet() );
+	}
+
+	public function test_excel_without_zip_is_an_error_and_creates_no_file(): void {
+		$this->save_excel_profile();
+		$property = new \ReflectionProperty( XlsxWriter::class, 'zip_class' );
+		$property->setValue( null, 'Performant\\OrderExport\\Tests\\NoSuchZipArchive' );
+		try {
+			$this->assertSame( "Excel export needs PHP's zip extension (ZipArchive).", $this->export_error( array( 'profile' => 'Sheet' ) ) );
+		} finally {
+			$property->setValue( null, 'ZipArchive' );
+		}
+		$this->assertFileDoesNotExist( $this->path );
+	}
+
+	public function test_an_excel_failure_mid_way_leaves_neither_output_nor_temp_file(): void {
+		if ( ! XlsxWriter::available() ) {
+			$this->markTestSkipped( 'The zip extension is missing.' );
+		}
+		$this->make_orders( 3 );
+		$this->save_excel_profile();
+		add_filter( 'perfexport_batch_size', static fn(): int => 1 );
+		add_filter(
+			'perfexport_row',
+			static function ( array $row ) {
+				static $calls = 0;
+				if ( ++$calls > 1 ) {
+					throw new \RuntimeException( 'Disk full' );
+				}
+				return $row;
+			}
+		);
+		$before = array_diff( $this->temp_files(), array( $this->path ) );
+
+		try {
+			$this->assertSame( 'Disk full', $this->export_error( array( 'profile' => 'Sheet' ) ) );
+		} finally {
+			remove_all_filters( 'perfexport_row' );
+		}
+		$this->assertFileDoesNotExist( $this->path );
+		$this->assertSame( $before, array_values( array_diff( $this->temp_files(), array( $this->path ) ) ) );
 	}
 }

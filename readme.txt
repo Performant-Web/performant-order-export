@@ -21,7 +21,7 @@ Nothing is sent from your site.
 
 = Can I export from the command line (WP-CLI)? =
 
-Yes. `wp performant-orders export --profile=Bookkeeping --from=2026-01-01 --to=2026-03-31 --output=/path/to/q1.csv` writes the same file the export screen would, straight to the path, in batches, so memory stays flat on big stores. `--profile` takes a profile's name or id. `--from` and `--to` (YYYY-MM-DD) are optional and use the profile's date type. `--status=completed,processing` replaces the profile's statuses. The file must not exist yet: an export never overwrites one. If nothing matches, the command exits 1 with "No orders match." and writes no file. On a multisite network, `--url` picks the store.
+Yes. `wp performant-orders export --profile=Bookkeeping --from=2026-01-01 --to=2026-03-31 --output=/path/to/q1.csv` writes the same file the export screen would, straight to the path, in batches, so memory stays flat on big stores. `--profile` takes a profile's name or id. `--from` and `--to` (YYYY-MM-DD) are optional and use the profile's date type. `--status=completed,processing` replaces the profile's statuses. The file must not exist yet: an export never overwrites one. If nothing matches, the command exits 1 with "No orders match." and writes no file. An Excel profile writes an .xlsx workbook to the path (it needs PHP's zip extension). On a multisite network, `--url` picks the store.
 
 = Where do I get help, and what should I send? =
 

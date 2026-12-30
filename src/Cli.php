@@ -45,6 +45,9 @@ final class Cli {
 	public static function export( array $args, array $assoc_args ): void {
 		unset( $args );
 		$profile = self::profile( (string) ( $assoc_args['profile'] ?? '' ) );
+		if ( 'xlsx' === $profile->format() && ! XlsxWriter::available() ) {
+			WP_CLI::error( __( "Excel export needs PHP's zip extension (ZipArchive).", 'performant-order-export-for-woocommerce' ) );
+		}
 		$filters = self::filters( $profile, $assoc_args );
 		$path    = (string) ( $assoc_args['output'] ?? '' );
 
@@ -177,6 +180,7 @@ final class Cli {
 	 * @param string               $path    Its path.
 	 * @param int                  $total   Orders the filters select, for the progress bar.
 	 * @return array<string, mixed> The final state: written, rows.
+	 * @throws \RuntimeException Never out of here: a failure is caught and ends in WP_CLI::error().
 	 */
 	private static function write( Profile $profile, array $filters, $handle, string $path, int $total ): array {
 		$summary = 'summary' === Rows::layout( $profile->layout() )['per'] ? new Summary() : null;
@@ -187,17 +191,32 @@ final class Cli {
 			'read'    => 0,
 			'last_id' => 0,
 		);
+		$xlsx    = 'xlsx' === $profile->format();
+		$work    = null;
 		try {
-			$writer = new CsvWriter( $profile->file() );
-			$writer->write_header( $handle, $summary ? Summary::header() : ExportColumns::labels( $state ) );
+			if ( $xlsx ) {
+				// Rows go to a working file outside the exports folder; the workbook is packaged over $path.
+				$work = (string) wp_tempnam( 'perfexport-cli' );
+				fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Opened in open(); the workbook is written over it at the end.
+				$handle = fopen( $work, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Our own temporary working file.
+				if ( false === $handle ) {
+					throw new \RuntimeException( __( 'The export file could not be opened.', 'performant-order-export-for-woocommerce' ) );
+				}
+			}
+			$writer = $xlsx ? new XlsxWriter() : new CsvWriter( $profile->file() );
+			if ( ! $xlsx ) {
+				$writer->write_header( $handle, $summary ? Summary::header() : ExportColumns::labels( $state ) );
+			}
 			self::write_pages( $writer, $handle, $state, $total, $summary );
 			if ( $summary ) {
 				// Held in memory: one process, so no working file (SPEC F7). Memory is products x currencies.
 				BatchWriter::write_summary_rows( $summary, $writer, $handle, $state );
 			}
-			fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Opened in open().
+			fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Opened above.
 			$handle = null;
-			if ( $state['extra'] ) {
+			if ( $writer instanceof XlsxWriter && $state['written'] > 0 ) {
+				$writer->package( (string) $work, false, $summary ? Summary::header() : ExportColumns::labels( $state ), $path, false );
+			} elseif ( ! $xlsx && $state['extra'] ) {
 				ExportColumns::rewrite_file( $path, $state, false );
 			}
 		} catch ( \Throwable $e ) {
@@ -205,7 +224,11 @@ final class Cli {
 				fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Opened in open().
 			}
 			wp_delete_file( $path );
-			WP_CLI::error( self::plain( $e->getMessage() ) );
+			WP_CLI::error( self::plain( BatchWriter::failure_message( $e ) ) );
+		} finally {
+			if ( null !== $work ) {
+				wp_delete_file( $work );
+			}
 		}
 		return $state;
 	}
@@ -213,13 +236,13 @@ final class Cli {
 	/**
 	 * Every page of ids, one batch of orders in memory at a time (Must never 1).
 	 *
-	 * @param CsvWriter            $writer The writer.
+	 * @param CsvWriter|XlsxWriter $writer The writer.
 	 * @param resource             $handle The file.
 	 * @param array<string, mixed> $state  The export state, updated in place.
 	 * @param int                  $total  Orders the filters select.
 	 * @param Summary|null         $summary The summary's totals, for the summary layout.
 	 */
-	private static function write_pages( CsvWriter $writer, $handle, array &$state, int $total, ?Summary $summary ): void {
+	private static function write_pages( CsvWriter|XlsxWriter $writer, $handle, array &$state, int $total, ?Summary $summary ): void {
 		/** This filter is documented in src/BatchWriter.php. */
 		$size     = max( 1, (int) apply_filters( 'perfexport_batch_size', 200 ) );
 		$progress = stream_isatty( STDOUT ) ? \WP_CLI\Utils\make_progress_bar( __( 'Exporting orders', 'performant-order-export-for-woocommerce' ), $total ) : null;
