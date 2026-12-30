@@ -300,6 +300,8 @@ final class ExportRest {
 		switch ( $error->get_error_code() ) {
 			case 'perfexport_busy':
 				return new WP_Error( 'perfexport_busy', $error->get_error_message(), array( 'status' => 409 ) );
+			case 'perfexport_no_zip':
+				return new WP_Error( 'perfexport_no_zip', $error->get_error_message(), array( 'status' => 400 ) );
 			case 'perfexport_bad_filters':
 				return self::invalid_filters( $error->get_error_message() );
 			default:
