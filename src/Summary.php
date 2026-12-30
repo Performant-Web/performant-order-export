@@ -123,32 +123,65 @@ final class Summary {
 
 	/**
 	 * The final rows, by product name (natural, case-insensitive), then product id, then currency.
+	 * Typed (Excel) rows hold money as floats and quantities and ids as ints; text rows use the layout's decimal.
 	 *
-	 * @param array<string, mixed> $layout The profile layout; its decimal separator is used.
-	 * @return list<list<string>>
+	 * @param array<string, mixed> $layout The profile layout; its decimal separator is used for text rows.
+	 * @param bool                 $typed  Excel cells, not CSV text.
+	 * @return list<list<string|int|float>>
 	 */
-	public function rows( array $layout ): array {
-		$decimal = Rows::layout( $layout )['decimal'];
-		$places  = wc_get_price_decimals();
+	public function rows( array $layout, bool $typed = false ): array {
+		$decimal = (string) Rows::layout( $layout )['decimal'];
 		$entries = array_values( $this->entries );
-		$money   = static fn( float $amount ): string => str_replace( '.', $decimal, number_format( $amount, $places, '.', '' ) );
 		usort(
 			$entries,
 			static fn( array $a, array $b ): int => array( strnatcasecmp( $a['name'], $b['name'] ), $a['id'], $a['currency'] )
 				<=> array( 0, $b['id'], $b['currency'] )
 		);
 		return array_map(
-			static fn( array $e ): array => array(
-				(string) $e['id'],
-				$e['name'],
-				$e['currency'],
-				(string) $e['qty'],
-				$money( $e['total'] ),
-				$money( $e['tax'] ),
-				(string) $e['rqty'],
-				$money( $e['ramt'] ),
-			),
+			static fn( array $e ): array => $typed ? self::typed_cells( $e ) : self::text_cells( $e, $decimal ),
 			$entries
+		);
+	}
+
+	/**
+	 * One entry as Excel cells: money as floats rounded to the store's decimals, quantities as ints.
+	 *
+	 * @param array{id: int, name: string, currency: string, qty: int, total: float, tax: float, rqty: int, ramt: float} $e The entry.
+	 * @return list<string|int|float>
+	 */
+	private static function typed_cells( array $e ): array {
+		$places = wc_get_price_decimals();
+		return array(
+			$e['id'],
+			$e['name'],
+			$e['currency'],
+			$e['qty'],
+			round( $e['total'], $places ),
+			round( $e['tax'], $places ),
+			$e['rqty'],
+			round( $e['ramt'], $places ),
+		);
+	}
+
+	/**
+	 * One entry as CSV text cells, money with the store's decimals and the layout's separator.
+	 *
+	 * @param array{id: int, name: string, currency: string, qty: int, total: float, tax: float, rqty: int, ramt: float} $e       The entry.
+	 * @param string                                                                                                     $decimal The decimal separator.
+	 * @return list<string>
+	 */
+	private static function text_cells( array $e, string $decimal ): array {
+		$places = wc_get_price_decimals();
+		$money  = static fn( float $amount ): string => str_replace( '.', $decimal, number_format( $amount, $places, '.', '' ) );
+		return array(
+			(string) $e['id'],
+			$e['name'],
+			$e['currency'],
+			(string) $e['qty'],
+			$money( $e['total'] ),
+			$money( $e['tax'] ),
+			(string) $e['rqty'],
+			$money( $e['ramt'] ),
 		);
 	}
 

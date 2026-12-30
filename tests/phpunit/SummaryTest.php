@@ -255,4 +255,44 @@ class SummaryTest extends WP_UnitTestCase {
 		}
 		$this->assertLessThanOrEqual( 1.1 * $peak[20], $peak[200], sprintf( '20: %d, 200: %d', $peak[20], $peak[200] ) );
 	}
+
+	public function test_typed_rows_give_floats_for_money_and_ints_for_quantities(): void {
+		$summary = new Summary();
+		$summary->add_order( $this->orders['taxed'] );
+
+		$typed = $summary->rows( array(), true )[0];
+		$this->assertSame( 2, $typed[3] );
+		$this->assertIsFloat( $typed[4] );
+		$this->assertIsFloat( $typed[5] );
+		$this->assertSame( 0, $typed[6] );
+		$this->assertSame( 0.0, $typed[7] );
+
+		$text = $summary->rows( array() )[0];
+		$this->assertSame( '2', $text[3] );
+	}
+
+	public function test_typed_refunded_quantity_and_amount_are_negative_numbers(): void {
+		$product = $this->simple( 'Mug' );
+		$order   = $this->order_of( $product, 2 );
+		$item    = array_values( $order->get_items() )[0];
+		wc_create_refund(
+			array(
+				'order_id'       => $order->get_id(),
+				'amount'         => '10',
+				'refund_payment' => false,
+				'line_items'     => array(
+					$item->get_id() => array(
+						'qty'          => 1,
+						'refund_total' => 10,
+					),
+				),
+			)
+		);
+		$summary = new Summary();
+		$summary->add_order( wc_get_order( $order->get_id() ) );
+
+		$typed = $summary->rows( array(), true )[0];
+		$this->assertSame( -1, $typed[6] );
+		$this->assertSame( -10.0, $typed[7] );
+	}
 }

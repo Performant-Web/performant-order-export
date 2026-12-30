@@ -299,4 +299,75 @@ class RowsTest extends WP_UnitTestCase {
 		$this->assertSame( 'summary', Rows::layout( array( 'per' => 'summary' ) )['per'] );
 		$this->assertSame( 'order', Rows::layout( array( 'per' => 'nope' ) )['per'] );
 	}
+
+	public function test_typed_money_is_a_float_rounded_to_the_store_decimals() {
+		$order = new WC_Order();
+		$order->set_total( '12.5' );
+		$order->save();
+
+		$rows = Rows::for_order( $order, array( 'total' ), array(), true );
+
+		$this->assertSame( array( array( 12.5 ) ), $rows );
+		$this->assertIsFloat( $rows[0][0] );
+	}
+
+	public function test_typed_date_is_an_immutable_in_the_site_timezone() {
+		update_option( 'timezone_string', 'Europe/Berlin' );
+		$order = new WC_Order();
+		$order->set_date_created( gmmktime( 10, 0, 0, 1, 15, 2026 ) );
+		$order->save();
+
+		$cell = Rows::for_order( $order, array( 'date_created' ), array(), true )[0][0];
+
+		$this->assertInstanceOf( \DateTimeImmutable::class, $cell );
+		$this->assertSame( gmmktime( 10, 0, 0, 1, 15, 2026 ), $cell->getTimestamp() );
+		$this->assertSame( 'Europe/Berlin', $cell->getTimezone()->getName() );
+	}
+
+	public function test_typed_cells_ignore_the_csv_decimal_and_date_options() {
+		update_option( 'timezone_string', 'Europe/Berlin' );
+		$order = new WC_Order();
+		$order->set_total( '12.5' );
+		$order->set_date_created( gmmktime( 10, 0, 0, 1, 15, 2026 ) );
+		$order->save();
+
+		$layout = array(
+			'decimal'     => ',',
+			'date_format' => 'site',
+		);
+		$rows   = Rows::for_order( $order, array( 'total', 'date_created' ), $layout, true );
+
+		$this->assertSame( 12.5, $rows[0][0] );
+		$this->assertInstanceOf( \DateTimeImmutable::class, $rows[0][1] );
+	}
+
+	public function test_typed_partial_refund_row_has_negative_float_and_date() {
+		$order = $this->orders['partial_refund'];
+		$rows  = Rows::for_order( $order, array( 'status', 'total', 'date_created' ), array( 'refunds' => 'rows' ), true );
+
+		$this->assertCount( 2, $rows );
+		$this->assertSame( 'refund', $rows[1][0] );
+		$this->assertSame( -5.0, $rows[1][1] );
+		$this->assertInstanceOf( \DateTimeImmutable::class, $rows[1][2] );
+		$this->assertSame( (float) $order->get_total(), $rows[0][1] );
+	}
+
+	public function test_typed_joined_item_cell_stays_text_and_int_stays_int() {
+		$order = $this->two_item_order();
+		$rows  = Rows::for_order( $order, array( 'item_quantity', 'item_total' ), array(), true );
+
+		$this->assertSame( '2 | 1', $rows[0][0] );
+		$this->assertIsString( $rows[0][1] );
+
+		$per_item = Rows::for_order( $order, array( 'item_quantity' ), array( 'per' => 'item' ), true );
+		$this->assertSame( array( array( 2 ), array( 1 ) ), $per_item );
+	}
+
+	public function test_untyped_rows_are_unchanged_by_the_typed_option() {
+		$order = $this->orders['partial_refund'];
+		$keys  = array( 'total', 'date_created' );
+
+		$this->assertSame( Rows::for_order( $order, $keys, array() ), Rows::for_order( $order, $keys, array(), false ) );
+		$this->assertIsString( Rows::for_order( $order, $keys, array() )[0][0] );
+	}
 }
