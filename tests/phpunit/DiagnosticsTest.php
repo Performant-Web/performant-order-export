@@ -48,6 +48,7 @@ class DiagnosticsTest extends WP_UnitTestCase {
 			rmdir( $this->uploads ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- Our temp folder.
 		}
 		Files::ensure_dir();
+		$this->zip_class( 'ZipArchive' );
 		unset( $_GET['view'] );
 		parent::tear_down();
 	}
@@ -82,7 +83,7 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		$text = Diagnostics::text();
 
 		$this->assertMatchesRegularExpression( '/^Profiles: 2$/m', $text );
-		$this->assertStringContainsString( '3 columns, one row per order, personal columns: yes', $text );
+		$this->assertStringContainsString( '3 columns, one row per order, CSV, personal columns: yes', $text );
 		foreach ( array( 'buyer@example.com', 'jane@example.com', 'Secret Ledger', '_secret_meta_key', 'Bookkeeping' ) as $secret ) {
 			$this->assertStringNotContainsString( $secret, $text );
 		}
@@ -136,6 +137,72 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		$text = Diagnostics::text();
 		$this->assertStringContainsString( 'Last export orders: 2 written of 5', $text );
 		$this->assertStringContainsString( 'Last export started: 2023-11-14 22:13:20 UTC', $text );
+	}
+
+	public function test_the_zip_extension_is_reported_as_present(): void {
+		$this->assertMatchesRegularExpression( '/^PHP zip extension \(Excel export\): yes$/m', Diagnostics::text() );
+	}
+
+	public function test_a_missing_zip_extension_is_reported(): void {
+		$this->zip_class( 'Performant\\OrderExport\\Tests\\NoSuchZipArchive' );
+
+		$this->assertMatchesRegularExpression( '/^PHP zip extension \(Excel export\): no$/m', Diagnostics::text() );
+	}
+
+	public function test_each_profile_shows_its_format(): void {
+		$this->save_profile( 'Ledger', 'xlsx' );
+		$this->save_profile( 'Plain' );
+
+		$text = Diagnostics::text();
+
+		$this->assertMatchesRegularExpression( '/^Profile \d+: 1 columns, one row per order, Excel, personal columns: no$/m', $text );
+		$this->assertMatchesRegularExpression( '/^Profile \d+: 1 columns, one row per order, CSV, personal columns: no$/m', $text );
+	}
+
+	public function test_an_excel_profile_without_zip_is_a_problem(): void {
+		$this->save_profile( 'Ledger', 'xlsx' );
+		$this->zip_class( 'Performant\\OrderExport\\Tests\\NoSuchZipArchive' );
+
+		$this->assertProblem( 'A saved profile exports Excel, but PHP\'s zip extension (ZipArchive) is not installed', 'order-export-excel-zip-missing' );
+		$this->assertStringContainsString( 'Fix: Ask your host to enable PHP\'s zip extension, or change the profile\'s format to CSV.', Diagnostics::text() );
+	}
+
+	public function test_a_csv_profile_without_zip_is_no_problem(): void {
+		$this->save_profile( 'Plain' );
+		$this->zip_class( 'Performant\\OrderExport\\Tests\\NoSuchZipArchive' );
+
+		$text = Diagnostics::text();
+		$this->assertStringContainsString( 'None found.', $text );
+		$this->assertStringNotContainsString( 'exports Excel', $text );
+	}
+
+	/**
+	 * Saves a one-column profile in the given file format.
+	 *
+	 * @param string $name   The profile's name.
+	 * @param string $format `csv` or `xlsx`.
+	 */
+	private function save_profile( string $name, string $format = 'csv' ): void {
+		Profiles::save(
+			Profile::from_array(
+				array(
+					'name'    => $name,
+					'columns' => array( 'order_number' ),
+					'file'    => array( 'format' => $format ),
+				)
+			)
+		);
+	}
+
+	/**
+	 * Points the zip check at a class name, so a test can stand in for a missing extension.
+	 *
+	 * @param string $name The class name the check reads.
+	 */
+	private function zip_class( string $name ): void {
+		$property = new \ReflectionProperty( Diagnostics::class, 'zip_class' );
+		$property->setAccessible( true );
+		$property->setValue( null, $name );
 	}
 
 	public function test_the_support_view_renders_the_block_for_an_administrator(): void {

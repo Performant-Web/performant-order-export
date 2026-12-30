@@ -25,6 +25,13 @@ final class Diagnostics {
 	public const STUCK_AFTER = 10 * MINUTE_IN_SECONDS;
 
 	/**
+	 * The class that shows PHP's zip extension is loaded: Excel export needs it (SPEC §11 Decision 10).
+	 *
+	 * @var string
+	 */
+	private static string $zip_class = 'ZipArchive';
+
+	/**
 	 * The facts by section, each a list of `[label, value]`.
 	 *
 	 * @return array<string, list<array{0: string, 1: string}>>
@@ -89,6 +96,7 @@ final class Diagnostics {
 		$profiles = Profiles::all();
 		$facts    = array(
 			array( 'Version', PERFEXPORT_VERSION ),
+			array( 'PHP zip extension (Excel export)', self::yes( self::zip_available() ) ),
 			array( 'Profiles', (string) count( $profiles ) ),
 		);
 		foreach ( $profiles as $i => $profile ) {
@@ -117,7 +125,8 @@ final class Diagnostics {
 			$personal = $personal || ( null !== $column && $column->is_personal() );
 		}
 		$layout = $profile->layout();
-		return sprintf( '%d columns, one row per %s, personal columns: %s', count( $profile->column_keys() ), $layout['per'] ?? 'order', self::yes( $personal ) );
+		$format = 'xlsx' === $profile->format() ? 'Excel' : 'CSV';
+		return sprintf( '%d columns, one row per %s, %s, personal columns: %s', count( $profile->column_keys() ), $layout['per'] ?? 'order', $format, self::yes( $personal ) );
 	}
 
 	/**
@@ -249,10 +258,32 @@ final class Diagnostics {
 		if ( $queue['oldest'] && time() - $queue['oldest'] > self::STUCK_AFTER ) {
 			$found[] = self::problem( 'An export batch has been waiting for more than 10 minutes, so Action Scheduler is not running.', 'Check that WP-Cron runs (or a real cron calls wp-cron.php), and see WooCommerce > Status > Scheduled Actions.', 'order-export-stuck' );
 		}
+		if ( ! self::zip_available() && self::uses_excel() ) {
+			$found[] = self::problem( 'A saved profile exports Excel, but PHP\'s zip extension (ZipArchive) is not installed, so Excel exports cannot run.', 'Ask your host to enable PHP\'s zip extension, or change the profile\'s format to CSV.', 'order-export-excel-zip-missing' );
+		}
 		if ( null !== $job && 'failed' === $job['status'] ) {
 			$found[] = self::problem( 'The last export failed: ' . $job['error'], 'Fix the cause the message names, then start the export again.', 'order-export-failed' );
 		}
 		return $found ? $found : array( array( 'Problems', 'None found.' ) );
+	}
+
+	/**
+	 * Whether PHP's zip extension is loaded.
+	 */
+	private static function zip_available(): bool {
+		return class_exists( self::$zip_class );
+	}
+
+	/**
+	 * Whether any saved profile exports Excel.
+	 */
+	private static function uses_excel(): bool {
+		foreach ( Profiles::all() as $profile ) {
+			if ( 'xlsx' === $profile->format() ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
