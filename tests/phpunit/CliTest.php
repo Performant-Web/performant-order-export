@@ -33,6 +33,16 @@ require_once __DIR__ . '/Fixtures/Orders.php';
 class CliTest extends WP_UnitTestCase {
 
 	/**
+	 * The bytes of the "Money" profile over the SPEC §9 fixture orders: the header, then one row per order.
+	 */
+	private const MONEY_BYTES = "Currency,Subtotal,Total,Refunded\r\nUSD,20.00,31.25,0.00\r\nUSD,20.00,30.00,5.00\r\nUSD,20.00,30.00,30.00\r\nEUR,20.00,30.00,0.00\r\n";
+
+	/**
+	 * The bytes of the "Lines" profile (one row per item) over the same orders.
+	 */
+	private const LINES_BYTES = "Currency,Total\r\nUSD,31.25\r\nUSD,30.00\r\nUSD,30.00\r\nEUR,30.00\r\n";
+
+	/**
 	 * The output path of the test.
 	 *
 	 * @var string
@@ -80,6 +90,13 @@ class CliTest extends WP_UnitTestCase {
 			return $e->getMessage();
 		}
 		$this->fail( 'Expected an error.' );
+	}
+
+	/**
+	 * The output file's exact bytes.
+	 */
+	private function file_bytes(): string {
+		return (string) file_get_contents( $this->path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- The test's own output path.
 	}
 
 	/**
@@ -159,6 +176,53 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertCount( 1, WP_CLI::$successes );
 		$this->assertStringContainsString( sprintf( 'Wrote %d orders', count( $selected ) ), WP_CLI::$successes[0] );
 		$this->assertStringContainsString( $this->path, WP_CLI::$successes[0] );
+	}
+
+	/**
+	 * Save a CSV profile with these columns and layout, and no BOM.
+	 *
+	 * @param string               $name    Profile name.
+	 * @param string[]             $columns Column keys.
+	 * @param array<string, mixed> $layout  Rows layout.
+	 */
+	private function save_csv_profile( string $name, array $columns, array $layout ): Profile {
+		$profile = Profile::from_array(
+			array(
+				'name'    => $name,
+				'columns' => $columns,
+				'layout'  => $layout,
+				'file'    => array( 'bom' => false ),
+			)
+		);
+		$this->assertNotWPError( Profiles::save( $profile ) );
+		return $profile;
+	}
+
+	public function test_csv_profiles_write_exactly_the_expected_bytes(): void {
+		Orders::create();
+		$this->save_csv_profile(
+			'Money',
+			array( 'currency', 'subtotal', 'total', 'total_refunded' ),
+			array(
+				'per'     => 'order',
+				'refunds' => 'columns',
+			)
+		);
+		$this->save_csv_profile(
+			'Lines',
+			array( 'currency', 'total' ),
+			array(
+				'per'     => 'item',
+				'refunds' => 'columns',
+			)
+		);
+
+		$this->export( array( 'profile' => 'Money' ) );
+		$this->assertSame( self::MONEY_BYTES, $this->file_bytes() );
+		wp_delete_file( $this->path );
+
+		$this->export( array( 'profile' => 'Lines' ) );
+		$this->assertSame( self::LINES_BYTES, $this->file_bytes() );
 	}
 
 	public function test_status_writes_only_those_orders(): void {
@@ -617,6 +681,7 @@ class CliTest extends WP_UnitTestCase {
 
 	public function test_excel_without_zip_is_an_error_and_creates_no_file(): void {
 		$this->save_excel_profile();
+		$before   = array_diff( $this->temp_files(), array( $this->path ) );
 		$property = new \ReflectionProperty( XlsxWriter::class, 'zip_class' );
 		$property->setValue( null, 'Performant\\OrderExport\\Tests\\NoSuchZipArchive' );
 		try {
@@ -625,6 +690,7 @@ class CliTest extends WP_UnitTestCase {
 			$property->setValue( null, 'ZipArchive' );
 		}
 		$this->assertFileDoesNotExist( $this->path );
+		$this->assertSame( $before, array_values( array_diff( $this->temp_files(), array( $this->path ) ) ) );
 	}
 
 	public function test_an_excel_failure_mid_way_leaves_neither_output_nor_temp_file(): void {
