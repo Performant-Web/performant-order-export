@@ -370,4 +370,113 @@ class RowsTest extends WP_UnitTestCase {
 		$this->assertSame( Rows::for_order( $order, $keys, array() ), Rows::for_order( $order, $keys, array(), false ) );
 		$this->assertIsString( Rows::for_order( $order, $keys, array() )[0][0] );
 	}
+
+	/**
+	 * Fixture order name x layout, for the typed tests.
+	 *
+	 * @return array<string, array{0: string, 1: array<string, string>}>
+	 */
+	public static function typed_cases(): array {
+		$cases = array();
+		foreach ( array( 'taxed', 'second_currency', 'partial_refund' ) as $name ) {
+			$cases[ $name . ', per order, refunds as rows' ]    = array( $name, array( 'refunds' => 'rows' ) );
+			$cases[ $name . ', per order, refunds as columns' ] = array( $name, array( 'refunds' => 'columns' ) );
+			$cases[ $name . ', per item' ]                      = array( $name, array( 'per' => 'item' ) );
+		}
+		return $cases;
+	}
+
+	/**
+	 * Typed cells for each fixture order and layout hold the stored values.
+	 *
+	 * @dataProvider typed_cases
+	 *
+	 * @param string               $name   Fixture order.
+	 * @param array<string, mixed> $layout Layout.
+	 */
+	public function test_typed_fixture_rows_hold_the_stored_values( string $name, array $layout ) {
+		update_option( 'timezone_string', 'Europe/Berlin' );
+		$order = $this->orders[ $name ];
+		$keys  = array( 'total', 'total_tax', 'date_paid', 'currency' );
+
+		$row = Rows::for_order( $order, $keys, $layout, true )[0];
+
+		$this->assertSame( (float) $order->get_total(), $row[0] );
+		$this->assertSame( (float) $order->get_total_tax(), $row[1] );
+		$this->assertInstanceOf( \DateTimeImmutable::class, $row[2] );
+		$this->assertSame( $order->get_date_paid()->getTimestamp(), $row[2]->getTimestamp() );
+		$this->assertSame( 'Europe/Berlin', $row[2]->getTimezone()->getName() );
+		$this->assertSame( $order->get_currency(), $row[3] );
+	}
+
+	public function test_typed_taxed_order_has_the_real_stored_amounts() {
+		$order = $this->orders['taxed'];
+		$this->assertGreaterThan( 0.0, (float) $order->get_total_tax() );
+		$this->assertCount( 2, $order->get_taxes() );
+
+		$row = Rows::for_order( $order, array( 'total', 'total_tax', 'item_total' ), array(), true )[0];
+		$tax = 0.0;
+		foreach ( $order->get_taxes() as $line ) {
+			$tax += (float) $line->get_tax_total() + (float) $line->get_shipping_tax_total();
+		}
+
+		$this->assertSame( (float) $order->get_total(), $row[0] );
+		$this->assertEqualsWithDelta( $tax, $row[1], 0.001 );
+		$this->assertSame( (float) $order->get_total_tax(), $row[1] );
+		$this->assertIsString( $row[2] );
+	}
+
+	public function test_typed_second_currency_amounts_stay_in_their_own_currency() {
+		$euro = Rows::for_order( $this->orders['second_currency'], array( 'currency', 'total' ), array(), true )[0];
+		$base = Rows::for_order( $this->orders['taxed'], array( 'currency' ), array(), true )[0];
+
+		$this->assertSame( 'EUR', $euro[0] );
+		$this->assertSame( 'USD', $base[0] );
+		$this->assertSame( (float) $this->orders['second_currency']->get_total(), $euro[1] );
+	}
+
+	public function test_typed_per_item_rows_have_float_item_money_and_int_quantity() {
+		foreach ( array( 'taxed', 'second_currency', 'partial_refund' ) as $name ) {
+			$order = $this->orders[ $name ];
+			$item  = array_values( $order->get_items() )[0];
+			$row   = Rows::for_order( $order, array( 'item_quantity', 'item_total', 'item_name' ), array( 'per' => 'item' ), true )[0];
+
+			$this->assertSame( 2, $row[0] );
+			$this->assertSame( (float) $item->get_total(), $row[1] );
+			$this->assertSame( $item->get_name(), $row[2] );
+		}
+	}
+
+	public function test_typed_refund_rows_are_negative_in_every_order_layout() {
+		$order   = $this->orders['partial_refund'];
+		$layouts = array(
+			array( 'refunds' => 'rows' ),
+			array(
+				'refunds' => 'rows',
+				'per'     => 'item',
+			),
+		);
+		foreach ( $layouts as $layout ) {
+			$rows = Rows::for_order( $order, array( 'total', 'date_created' ), $layout, true );
+			$last = end( $rows );
+			$this->assertSame( -5.0, $last[0] );
+			$this->assertInstanceOf( \DateTimeImmutable::class, $last[1] );
+		}
+
+		$columns = Rows::for_order( $order, array( 'total_refunded' ), array( 'refunds' => 'columns' ), true );
+		$this->assertCount( 1, $columns );
+		$this->assertSame( 5.0, $columns[0][0] );
+	}
+
+	public function test_typed_money_is_rounded_to_the_store_decimals() {
+		update_option( 'woocommerce_price_num_decimals', 3 );
+		$order = new WC_Order();
+		$order->set_total( '12.345' );
+		$order->save();
+
+		update_option( 'woocommerce_price_num_decimals', 2 );
+		$rows = Rows::for_order( $order, array( 'total' ), array(), true );
+
+		$this->assertSame( 12.35, $rows[0][0] );
+	}
 }

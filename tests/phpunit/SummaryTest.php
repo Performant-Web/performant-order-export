@@ -262,8 +262,10 @@ class SummaryTest extends WP_UnitTestCase {
 
 		$typed = $summary->rows( array(), true )[0];
 		$this->assertSame( 2, $typed[3] );
-		$this->assertIsFloat( $typed[4] );
-		$this->assertIsFloat( $typed[5] );
+		$lines = array_values( $this->orders['taxed']->get_items() );
+		$this->assertSame( (float) $lines[0]->get_total(), $typed[4] );
+		$this->assertSame( (float) $lines[0]->get_total_tax(), $typed[5] );
+		$this->assertGreaterThan( 0.0, $typed[5] );
 		$this->assertSame( 0, $typed[6] );
 		$this->assertSame( 0.0, $typed[7] );
 
@@ -294,5 +296,21 @@ class SummaryTest extends WP_UnitTestCase {
 		$typed = $summary->rows( array(), true )[0];
 		$this->assertSame( -1, $typed[6] );
 		$this->assertSame( -10.0, $typed[7] );
+	}
+
+	public function test_typed_summary_rows_for_each_fixture_order_hold_the_line_values(): void {
+		foreach ( array( 'taxed', 'second_currency', 'partial_refund' ) as $name ) {
+			$order   = $this->orders[ $name ];
+			$summary = new Summary();
+			$summary->add_order( $order );
+			$line = array_values( $order->get_items() )[0];
+
+			$row = $summary->rows( array( 'per' => 'summary' ), true )[0];
+
+			$this->assertSame( $order->get_currency(), $row[2], $name );
+			$this->assertSame( 2, $row[3], $name );
+			$this->assertSame( (float) $line->get_total(), $row[4], $name );
+			$this->assertSame( (float) $line->get_total_tax(), $row[5], $name );
+		}
 	}
 }
