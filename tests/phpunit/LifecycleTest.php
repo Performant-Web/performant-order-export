@@ -158,22 +158,37 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertFalse( wp_next_scheduled( Files::PRUNE_HOOK ) );
 	}
 
-	public function test_uninstall_with_keep_data_leaves_everything(): void {
+	/**
+	 * An Excel export's working file next to the export file, as a running export leaves it.
+	 *
+	 * @return string The working file's path.
+	 */
+	private function store_rows_file(): string {
+		$path = (string) Files::path_for( (string) Files::rows_id( Files::new_id( 'xlsx' ) ) );
+		file_put_contents( $path, Files::STUB . "<row/>\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		return $path;
+	}
+
+	public function test_uninstall_with_keep_data_keeps_the_data_but_deletes_the_export_files(): void {
 		$path = $this->store_everything();
+		$rows = $this->store_rows_file();
 		update_option( Lifecycle::KEEP_OPTION, '1', false );
 
 		Lifecycle::uninstall();
 
 		$this->assertNotFalse( get_option( Profiles::OPTION ) );
+		$this->assertNotFalse( get_option( History::OPTION ) );
 		$this->assertSame( '1', get_option( Lifecycle::KEEP_OPTION ) );
 		$this->assertNotFalse( get_transient( 'perfexport_selection_1' ) );
-		$this->assertFileExists( $path );
 		$this->assertNotFalse( wp_next_scheduled( Files::PRUNE_HOOK ) );
+		$this->assertFileDoesNotExist( $path, 'Export files may hold personal data and nothing prunes them once the plugin is gone.' );
+		$this->assertFileDoesNotExist( $rows );
+		$this->assertDirectoryDoesNotExist( Files::dir() );
 		delete_option( Lifecycle::KEEP_OPTION );
 		Lifecycle::uninstall_site();
 	}
 
-	public function test_uninstall_on_multisite_follows_each_sites_choice(): void {
+	public function test_uninstall_on_multisite_follows_each_sites_choice_and_deletes_every_sites_files(): void {
 		if ( ! is_multisite() ) {
 			$this->markTestSkipped( 'Multisite only: the multisite PHPUnit run covers it.' );
 		}
@@ -182,7 +197,7 @@ class LifecycleTest extends WP_UnitTestCase {
 		$paths = array();
 		foreach ( array( $kept, $gone ) as $site ) {
 			switch_to_blog( $site );
-			$paths[ $site ] = $this->store_everything();
+			$paths[ $site ] = array( $this->store_everything(), $this->store_rows_file() );
 			restore_current_blog();
 		}
 		switch_to_blog( $kept );
@@ -193,12 +208,16 @@ class LifecycleTest extends WP_UnitTestCase {
 
 		switch_to_blog( $kept );
 		$this->assertNotFalse( get_option( Profiles::OPTION ), 'The site that ticked Keep data keeps its profiles.' );
-		$this->assertFileExists( $paths[ $kept ] );
+		$this->assertNotFalse( get_option( History::OPTION ) );
+		$this->assertFileDoesNotExist( $paths[ $kept ][0], 'Even the site that keeps its data loses its export files.' );
+		$this->assertFileDoesNotExist( $paths[ $kept ][1] );
 		delete_option( Lifecycle::KEEP_OPTION );
 		Lifecycle::uninstall_site();
 		restore_current_blog();
 		switch_to_blog( $gone );
 		$this->assertSame( array(), $this->our_options() );
+		$this->assertFileDoesNotExist( $paths[ $gone ][0] );
+		$this->assertFileDoesNotExist( $paths[ $gone ][1] );
 		$this->assertDirectoryDoesNotExist( Files::dir() );
 		restore_current_blog();
 	}
