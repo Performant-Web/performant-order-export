@@ -180,42 +180,30 @@ final class Cli {
 	 * @param string               $path    Its path.
 	 * @param int                  $total   Orders the filters select, for the progress bar.
 	 * @return array<string, mixed> The final state: written, rows.
-	 * @throws \RuntimeException Never out of here: a failure is caught and ends in WP_CLI::error().
 	 */
 	private static function write( Profile $profile, array $filters, $handle, string $path, int $total ): array {
 		$summary = 'summary' === Rows::layout( $profile->layout() )['per'] ? new Summary() : null;
-		$state   = ExportColumns::columns_state( $profile ) + array(
-			'filters' => $filters,
-			'written' => 0,
-			'rows'    => 0,
-			'read'    => 0,
-			'last_id' => 0,
-		);
+		$state   = self::start_state( $profile, $filters );
+		$labels  = $summary ? Summary::header() : ExportColumns::labels( $state );
 		$xlsx    = 'xlsx' === $profile->format();
 		$work    = null;
 		try {
 			if ( $xlsx ) {
-				// Rows go to a working file outside the exports folder; the workbook is packaged over $path.
-				$work = (string) wp_tempnam( 'perfexport-cli' );
-				fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Opened in open(); the workbook is written over it at the end.
-				$handle = fopen( $work, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Our own temporary working file.
-				if ( false === $handle ) {
-					throw new \RuntimeException( __( 'The export file could not be opened.', 'performant-order-export-for-woocommerce' ) );
-				}
+				[ $work, $handle ] = BatchWriter::open_work_file( $handle );
 			}
 			$writer = $xlsx ? new XlsxWriter() : new CsvWriter( $profile->file() );
 			if ( ! $xlsx ) {
-				$writer->write_header( $handle, $summary ? Summary::header() : ExportColumns::labels( $state ) );
+				$writer->write_header( $handle, $labels );
 			}
 			self::write_pages( $writer, $handle, $state, $total, $summary );
 			if ( $summary ) {
 				// Held in memory: one process, so no working file (SPEC F7). Memory is products x currencies.
 				BatchWriter::write_summary_rows( $summary, $writer, $handle, $state );
 			}
-			fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Opened above.
-			$handle = null;
+			fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Opened above; a closed handle is not is_resource() below.
 			if ( $writer instanceof XlsxWriter && $state['written'] > 0 ) {
-				$writer->package( (string) $work, false, $summary ? Summary::header() : ExportColumns::labels( $state ), $path, false );
+				// The late tax-rate columns are known only now, so the workbook's labels are taken after the rows.
+				BatchWriter::package_work_file( $writer, (string) $work, $summary ? Summary::header() : ExportColumns::labels( $state ), $path );
 			} elseif ( ! $xlsx && $state['extra'] ) {
 				ExportColumns::rewrite_file( $path, $state, false );
 			}
@@ -226,11 +214,29 @@ final class Cli {
 			wp_delete_file( $path );
 			WP_CLI::error( self::plain( BatchWriter::failure_message( $e ) ) );
 		} finally {
+			// Every path ends here, so the working file goes whether the workbook was packaged or not.
 			if ( null !== $work ) {
 				wp_delete_file( $work );
 			}
 		}
 		return $state;
+	}
+
+	/**
+	 * The export state the batches update: the columns, the filters and the counts.
+	 *
+	 * @param Profile              $profile The profile.
+	 * @param array<string, mixed> $filters The filters.
+	 * @return array<string, mixed>
+	 */
+	private static function start_state( Profile $profile, array $filters ): array {
+		return ExportColumns::columns_state( $profile ) + array(
+			'filters' => $filters,
+			'written' => 0,
+			'rows'    => 0,
+			'read'    => 0,
+			'last_id' => 0,
+		);
 	}
 
 	/**
