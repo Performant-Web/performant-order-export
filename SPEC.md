@@ -123,6 +123,7 @@ Against **Advanced Order Export For WooCommerce** (100,000+, 5.0★), free. Its 
 9. **Parity additions to v0.1 (12-16):** rename column labels, product attribute and product custom-field columns, filters by product and payment method, exporting the orders ticked in the Orders list, and a five-row preview. All are in the leader's free version and none needs a decision beyond this line.
 10. **Excel (XLSX) is v0.3, written by our own small writer: no library** (Mike, 12-25 22:56 Toronto: "Reccommend Answer C"). This replaces the 12-25 19:19 answer to approve one Strauss-prefixed library. No library is added, so the plugin keeps PHP 8.0 and bundles nothing; there is no PHP-version question.
     - **`XlsxWriter`** (one class) streams each batch's rows into the sheet's XML and zips the parts with PHP's `ZipArchive`, as `BatchWriter` does for CSV. A batch never sits in memory as a sheet (§5.1).
+    - **`XlsxPackage`** (one class) packages the finished sheet and the fixed parts into the .xlsx with `ZipArchive`, in constant memory; `XlsxWriter::package()` delegates to it.
     - **Scope:** text, numbers and dates only; no styles, formulas, charts or merged cells.
     - **Formula guard (§5.5):** a cell that starts with `=`, `+`, `-` or `@` is written as text, as the CSV export already guards.
     - **`ext-zip` missing:** the Excel choice is not offered, and the screen says why.
