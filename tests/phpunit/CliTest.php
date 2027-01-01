@@ -43,6 +43,12 @@ class CliTest extends WP_UnitTestCase {
 	private const LINES_BYTES = "Currency,Total\r\nUSD,31.25\r\nUSD,30.00\r\nUSD,30.00\r\nEUR,30.00\r\n";
 
 	/**
+	 * The bytes of a per-item profile with refunds as columns and a tax rate found late, batch size 1: the
+	 * rate was deleted, so its column has the generic "Tax" label and the two earlier rows end in an empty cell.
+	 */
+	private const LATE_RATE_BYTES = "Currency,Total,Tax\r\nUSD,10.00,\r\nUSD,10.00,\r\nUSD,10.00,0.70\r\n";
+
+	/**
 	 * The output path of the test.
 	 *
 	 * @var string
@@ -176,6 +182,82 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertCount( 1, WP_CLI::$successes );
 		$this->assertStringContainsString( sprintf( 'Wrote %d orders', count( $selected ) ), WP_CLI::$successes[0] );
 		$this->assertStringContainsString( $this->path, WP_CLI::$successes[0] );
+	}
+
+	public function test_bookkeeping_csv_is_byte_for_byte_the_expected_file(): void {
+		$orders = Orders::create();
+		// The fixture leaves date_paid at the run time; pin it so the expected bytes are stable.
+		foreach ( array( 'taxed', 'partial_refund', 'full_refund', 'second_currency' ) as $key ) {
+			$orders[ $key ]->set_date_paid( '2026-02-03 10:00:00' );
+			$orders[ $key ]->save();
+		}
+
+		$this->export( array( 'profile' => 'Bookkeeping' ) );
+
+		// The starter profile: UTF-8 BOM, CRLF, the order number is the order id (ascending).
+		$expected = "\xEF\xBB\xBFOrder number,Date paid,Status,Currency,Subtotal,Discount,Shipping,Tax,Total,Refunded,Payment method\r\n"
+			. sprintf( "%d,2026-02-03T10:00:00+00:00,Completed,USD,20.00,2.00,4.00,6.25,31.25,0.00,Direct bank transfer\r\n", $orders['taxed']->get_id() )
+			. sprintf( "%d,2026-02-03T10:00:00+00:00,Processing,USD,20.00,0.00,4.00,6.00,30.00,5.00,Direct bank transfer\r\n", $orders['partial_refund']->get_id() )
+			. sprintf( "%d,2026-02-03T10:00:00+00:00,Refunded,USD,20.00,0.00,4.00,6.00,30.00,30.00,Direct bank transfer\r\n", $orders['full_refund']->get_id() )
+			. sprintf( "%d,2026-02-03T10:00:00+00:00,Processing,EUR,20.00,0.00,4.00,6.00,30.00,0.00,Direct bank transfer\r\n", $orders['second_currency']->get_id() );
+
+		$this->assertSame( $expected, $this->file_bytes() );
+	}
+
+	/**
+	 * Two orders without tax lines, then one whose only tax line is on a rate deleted since: the rate is
+	 * found only after the first two rows are written.
+	 *
+	 * @return int[] The order ids, ascending.
+	 */
+	private function orders_with_a_late_tax_rate(): array {
+		$product = new \WC_Product_Simple();
+		$product->set_name( 'Mug' );
+		$product->set_regular_price( '10' );
+		$product->save();
+		$ids  = array();
+		$rate = \WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => '',
+				'tax_rate'         => '7.0000',
+				'tax_rate_name'    => 'Gone',
+				'tax_rate_class'   => '',
+			)
+		);
+		for ( $i = 0; $i < 3; $i++ ) {
+			$order = wc_create_order();
+			$order->add_product( $product, 1 );
+			if ( 2 === $i ) {
+				$tax = new \WC_Order_Item_Tax();
+				$tax->set_rate_id( $rate );
+				$tax->set_label( 'Gone' );
+				$tax->set_tax_total( '0.70' );
+				$order->add_item( $tax );
+			}
+			$order->calculate_totals( false );
+			$order->set_status( 'completed' );
+			$order->save();
+			$ids[] = $order->get_id();
+		}
+		\WC_Tax::_delete_tax_rate( $rate );
+		return $ids;
+	}
+
+	public function test_a_per_item_csv_with_a_late_tax_rate_is_byte_for_byte_the_expected_file(): void {
+		$this->orders_with_a_late_tax_rate();
+		$this->save_csv_profile(
+			'Late',
+			array( 'currency', 'total', 'tax_rate:all' ),
+			array(
+				'per'     => 'item',
+				'refunds' => 'columns',
+			)
+		);
+		add_filter( 'perfexport_batch_size', static fn(): int => 1 );
+
+		$this->export( array( 'profile' => 'Late' ) );
+
+		$this->assertSame( self::LATE_RATE_BYTES, $this->file_bytes() );
 	}
 
 	/**
