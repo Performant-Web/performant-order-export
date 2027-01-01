@@ -232,6 +232,29 @@ class XlsxWriterTest extends WP_UnitTestCase {
 		wp_delete_file( $rows );
 	}
 
+	/**
+	 * A failure after the target is opened must delete it: the target is opened in copy_out(), after the zip is built.
+	 */
+	public function test_a_write_failure_after_the_target_is_opened_deletes_it(): void {
+		$rows   = $this->working_file( 2 );
+		$target = 'perfexport-fail://out.xlsx';
+		$before = $this->temp_entries();
+		FailAfterOpenStream::reset();
+		stream_wrapper_register( 'perfexport-fail', FailAfterOpenStream::class );
+		try {
+			( new XlsxWriter() )->package( $rows, true, array( 'A' ), $target, true );
+			$this->fail( 'Expected a RuntimeException.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( 'Could not build the Excel file.', $e->getMessage() );
+			$this->assertContains( $target, FailAfterOpenStream::$opened, 'The target must have been opened.' );
+			$this->assertFalse( file_exists( $target ) );
+		} finally {
+			stream_wrapper_unregister( 'perfexport-fail' );
+		}
+		$this->assertSame( $before, $this->temp_entries() );
+		wp_delete_file( $rows );
+	}
+
 	public function test_missing_zip_class_is_reported(): void {
 		$property = new \ReflectionProperty( XlsxWriter::class, 'zip_class' );
 		$property->setAccessible( true );

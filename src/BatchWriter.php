@@ -214,6 +214,38 @@ final class BatchWriter {
 	}
 
 	/**
+	 * An Excel export's rows go to a working file outside the exports folder; the workbook is packaged over the
+	 * owner's file at the end. Closes the owner's handle, so the caller takes the returned one.
+	 *
+	 * @param resource $handle The owner's file, opened by Cli::open().
+	 * @return array{0: string, 1: resource} The working file's path and its handle.
+	 * @throws \RuntimeException When the working file cannot be opened; it is deleted first.
+	 */
+	public static function open_work_file( $handle ): array {
+		$work = (string) wp_tempnam( 'perfexport-cli' );
+		fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Opened by Cli::open(); the workbook is written over it at the end.
+		$work_handle = fopen( $work, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Our own temporary working file.
+		if ( false === $work_handle ) {
+			wp_delete_file( $work );
+			throw new \RuntimeException( esc_html__( 'The export file could not be opened.', 'performant-order-export-for-woocommerce' ) );
+		}
+		return array( $work, $work_handle );
+	}
+
+	/**
+	 * Package an Excel export's working file as the workbook at the path. The caller deletes the working file.
+	 *
+	 * @param XlsxWriter         $writer The writer.
+	 * @param string             $work The working file of rows.
+	 * @param array<int, string> $labels The header row's labels.
+	 * @param string             $path The owner's file, which becomes the workbook.
+	 * @throws \RuntimeException When the workbook cannot be built.
+	 */
+	public static function package_work_file( XlsxWriter $writer, string $work, array $labels, string $path ): void {
+		$writer->package( $work, false, $labels, $path, false );
+	}
+
+	/**
 	 * Write the summary's rows and count them.
 	 *
 	 * @param Summary              $summary The totals.

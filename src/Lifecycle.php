@@ -11,7 +11,8 @@ use Performant\OrderExport\Admin\ExportScreen;
 
 /**
  * Deactivation stops our scheduled work and changes nothing else; uninstall removes everything the
- * plugin stores, on every site, unless that site ticked "Keep data" (SPEC §10, CORE C12).
+ * plugin stores, on every site, unless that site ticked "Keep data"; the export files go either way
+ * (SPEC §10, CORE C12).
  */
 final class Lifecycle {
 
@@ -57,10 +58,12 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Remove this site's options, transients, cron events, pending batches and exports folder, unless
-	 * "Keep data" is ticked here.
+	 * Remove this site's exports folder, then its options, transients, cron events and pending batches
+	 * unless "Keep data" is ticked here. The files go even then: they may hold personal data and,
+	 * with the plugin gone, nothing prunes them after 24 hours; a reinstall recreates the folder.
 	 */
 	public static function uninstall_site(): void {
+		self::delete_folder();
 		if ( self::keeps_data() ) {
 			return;
 		}
@@ -76,7 +79,6 @@ final class Lifecycle {
 		}
 		// WooCommerce may be inactive by now: its pending actions then stay with Action Scheduler's data.
 		self::unschedule_batches();
-		self::delete_folder();
 	}
 
 	/**
