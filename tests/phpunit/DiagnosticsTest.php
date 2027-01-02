@@ -200,8 +200,7 @@ class DiagnosticsTest extends WP_UnitTestCase {
 	 * @param string $name The class name the check reads.
 	 */
 	private function zip_class( string $name ): void {
-		$property = new \ReflectionProperty( Diagnostics::class, 'zip_class' );
-		$property->setAccessible( true );
+		$property = perfexport_accessible( new \ReflectionProperty( Diagnostics::class, 'zip_class' ) );
 		$property->setValue( null, $name );
 	}
 

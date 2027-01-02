@@ -630,7 +630,7 @@ class ExportJobTest extends WP_UnitTestCase {
 	}
 
 	public function test_excel_start_without_zip_is_refused_and_creates_no_file(): void {
-		$property = new \ReflectionProperty( \Performant\OrderExport\XlsxWriter::class, 'zip_class' );
+		$property = perfexport_accessible( new \ReflectionProperty( \Performant\OrderExport\XlsxWriter::class, 'zip_class' ) );
 		$property->setValue( null, 'Performant\\OrderExport\\Tests\\NoSuchZipArchive' );
 		try {
 			$before = (array) glob( Files::dir() . '/*' );

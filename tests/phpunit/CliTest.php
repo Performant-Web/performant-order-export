@@ -764,7 +764,7 @@ class CliTest extends WP_UnitTestCase {
 	public function test_excel_without_zip_is_an_error_and_creates_no_file(): void {
 		$this->save_excel_profile();
 		$before   = array_diff( $this->temp_files(), array( $this->path ) );
-		$property = new \ReflectionProperty( XlsxWriter::class, 'zip_class' );
+		$property = perfexport_accessible( new \ReflectionProperty( XlsxWriter::class, 'zip_class' ) );
 		$property->setValue( null, 'Performant\\OrderExport\\Tests\\NoSuchZipArchive' );
 		try {
 			$this->assertSame( "Excel export needs PHP's zip extension (ZipArchive).", $this->export_error( array( 'profile' => 'Sheet' ) ) );
