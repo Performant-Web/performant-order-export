@@ -256,8 +256,7 @@ class XlsxWriterTest extends WP_UnitTestCase {
 	}
 
 	public function test_missing_zip_class_is_reported(): void {
-		$property = new \ReflectionProperty( XlsxWriter::class, 'zip_class' );
-		$property->setAccessible( true );
+		$property = perfexport_accessible( new \ReflectionProperty( XlsxWriter::class, 'zip_class' ) );
 		$property->setValue( null, 'Perfexport_No_Such_Zip' );
 		try {
 			$this->assertFalse( XlsxWriter::available() );

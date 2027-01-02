@@ -367,7 +367,7 @@ class ExportRestTest extends WP_UnitTestCase {
 				)
 			)
 		);
-		$property = new \ReflectionProperty( \Performant\OrderExport\XlsxWriter::class, 'zip_class' );
+		$property = perfexport_accessible( new \ReflectionProperty( \Performant\OrderExport\XlsxWriter::class, 'zip_class' ) );
 		$property->setValue( null, 'Performant\\OrderExport\\Tests\\NoSuchZipArchive' );
 		try {
 			$response = $this->request( 'POST', '/exports', array( 'profile' => 'excel' ) );

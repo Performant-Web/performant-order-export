@@ -266,8 +266,7 @@ class ProfileEditorTest extends WP_UnitTestCase {
 	}
 
 	private function zip_class( string $name ): void {
-		$property = new \ReflectionProperty( XlsxWriter::class, 'zip_class' );
-		$property->setAccessible( true );
+		$property = perfexport_accessible( new \ReflectionProperty( XlsxWriter::class, 'zip_class' ) );
 		$property->setValue( null, $name );
 	}
 
