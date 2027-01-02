@@ -27,7 +27,9 @@
 # files, and no fatal error, written during the run. Prints one line per check
 # (at most 20 in all), keeps the full output in .check-logs/, and exits
 # non-zero if anything failed. In CI it also prints the failing Playwright
-# assertions and retries a failed test once (e2e_ci_details).
+# assertions and retries a failed test once (e2e_ci_details). Each PHPUnit step
+# (--verbose) names its skipped tests, one DETAILS line per test, so a reviewer
+# can see which tests skipped and why without opening the log.
 set -euo pipefail
 
 # TOOLS and ROOT as in bin/dev: DEV_ROOT checks another checkout with this
@@ -210,12 +212,29 @@ check_eslint() {
 	fi
 }
 
+# skipped_details NAME LOG: PHPUnit prints its skipped tests only with --verbose,
+# as "There were N skipped tests:" and then "N) Class::method" with the message on
+# the next line. Adds one DETAILS line per test, and says so if N were not all named.
+skipped_details() {
+	local name=$1 log=$2 line
+	while IFS= read -r line; do
+		DETAILS+=("skipped ($name): $line")
+	done < <(awk '
+		/^There (was|were) [0-9]+ skipped tests?:$/ { on = 1; expect = $3; next }
+		on && /^(There (was|were) |OK|Tests: |FAILURES!|ERRORS!|WARNINGS!|--$)/ { on = 0 }
+		on && /^[0-9]+\) / { test = substr($0, index($0, " ") + 1); want = 1; next }
+		on && want && NF { sub(/^PHPUnit\\Framework\\SkippedTestError: /, ""); print test ": " $0; want = 0; got++ }
+		END { if (expect + 0 > got + 0) print "?: " (expect - got + 0) " skipped test(s) not named, see " FILENAME }
+	' "$LOGS/$log" || true)
+}
+
 # check_phpunit NAME LOG ENV [FILTER] [OPTIONS]
 check_phpunit() {
 	local name=$1 log=$2 env=$3 filter=${4:-} options=${5:-} cmd counts first where
-	cmd="$env vendor/bin/phpunit --colors=never $options"
+	cmd="$env vendor/bin/phpunit --colors=never --verbose $options"
 	[ -n "$filter" ] && cmd="$cmd --filter '$filter'"
 	step phpunit "$log" "$cmd"
+	skipped_details "$name" "$log"
 	counts="$(grep -E '^(OK \(|Tests: |No tests executed)' "$LOGS/$log" | tail -n1 || true)"
 	# The WordPress test suite says so when WP_MULTISITE took.
 	if [[ "$env" == *WP_MULTISITE=1* ]] && ! grep -q 'Running as multisite' "$LOGS/$log"; then
